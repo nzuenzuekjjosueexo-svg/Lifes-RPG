@@ -1047,6 +1047,11 @@
   $("file-import").addEventListener("change", e => {
     const file = e.target.files[0];
     if (!file) return;
+    if (file.size > RPG.MAX_IMPORT_BYTES) {
+      toast("Import impossible : fichier trop volumineux (" + Math.round(RPG.MAX_IMPORT_BYTES / 1048576) + " Mo maximum).");
+      e.target.value = "";
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       try { RPG.importJSON(reader.result); toast("Sauvegarde importée."); }
