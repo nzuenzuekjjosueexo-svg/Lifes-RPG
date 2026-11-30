@@ -3,6 +3,7 @@ window.RPG = window.RPG || {};
 
 RPG.SAVE_KEY = "liferpg.save";
 RPG.VERSION = 1;
+RPG.MAX_IMPORT_BYTES = 20 * 1024 * 1024;   // taille maximale d'un fichier importé (une vraie sauvegarde pèse bien moins)
 
 // Les 5 attributs du personnage
 RPG.STATS = [

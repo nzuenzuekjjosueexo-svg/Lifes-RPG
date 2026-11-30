@@ -94,16 +94,19 @@ RPG.migrate = function (data) {
         out.days[day] = { done: done, xp: Math.floor(num(dd.xp, 0)), perfect: !!dd.perfect, stats: hasStats ? cleanStats(dd.stats) : questStats(day) };
       }
     });
-  } else {
-    out.quests.forEach(q => {
-      Object.keys(q.done).forEach(day => {
-        const dd = out.days[day] || (out.days[day] = { done: 0, xp: 0 });
-        dd.done += 1;
-        dd.xp += q.done[day].xp;
-      });
-    });
-    Object.keys(out.days).forEach(day => { out.days[day].stats = questStats(day); });
   }
+  // Jours absents du journal mais présents dans l'historique des quêtes (ancienne sauvegarde, journal vide
+  // ou incomplet) : on les reconstruit. Un jour déjà noté dans le journal n'est jamais modifié.
+  const rebuilt = {};
+  out.quests.forEach(q => {
+    Object.keys(q.done).forEach(day => {
+      if (out.days[day]) return;
+      const dd = rebuilt[day] || (rebuilt[day] = { done: 0, xp: 0, perfect: false });
+      dd.done += 1;
+      dd.xp += q.done[day].xp;
+    });
+  });
+  Object.keys(rebuilt).forEach(day => { rebuilt[day].stats = questStats(day); out.days[day] = rebuilt[day]; });
 
   out.talents = Array.isArray(data.talents) ? data.talents : [];
   const seen = {};
@@ -167,7 +170,10 @@ RPG.load = function () {
   try {
     raw = localStorage.getItem(RPG.SAVE_KEY);
     if (!raw) return RPG.newState();
-    return RPG.migrate(JSON.parse(raw));
+    const data = JSON.parse(raw);
+    // écrite par une version plus récente de l'appli : on en garde une copie intacte avant de la relire
+    if (RPG.isNewerSave(data)) { try { localStorage.setItem(RPG.SAVE_KEY + ".newer", raw); } catch (e2) {} }
+    return RPG.migrate(data);
   } catch (e) {
     console.warn("Sauvegarde illisible, nouvelle partie.", e);
     // on garde une copie de l'ancienne sauvegarde avant qu'elle soit écrasée
@@ -207,13 +213,35 @@ RPG.exportJSON = function () {
   URL.revokeObjectURL(a.href);
 };
 
+// Une sauvegarde écrite par une version de l'appli plus récente que celle-ci
+RPG.isNewerSave = function (data) {
+  return !!data && typeof data === "object" && Number(data.version) > RPG.VERSION;
+};
+
+// Remplace la partie en cours par le contenu d'un fichier exporté.
+// En cas de refus (erreur levée), la partie en cours n'est pas touchée.
 RPG.importJSON = function (text) {
-  const data = JSON.parse(text);
+  if (typeof text !== "string" || text.length > RPG.MAX_IMPORT_BYTES) {
+    throw new Error("fichier trop volumineux (" + Math.round(RPG.MAX_IMPORT_BYTES / 1048576) + " Mo maximum).");
+  }
+  let data;
+  try { data = JSON.parse(text); }
+  catch (e) { throw new Error("fichier illisible, ce n'est pas une sauvegarde Life RPG."); }
   if (!data || typeof data !== "object" || !data.player || !data.stats) {
     throw new Error("Fichier invalide");
   }
-  RPG.state = RPG.migrate(data);
-  RPG.lastReport = RPG.processDays();
+  if (RPG.isNewerSave(data)) {
+    throw new Error("cette sauvegarde vient d'une version plus récente de Life RPG. Mets l'appli à jour, puis réessaie.");
+  }
+  const previous = RPG.state, previousReport = RPG.lastReport;
+  try {
+    RPG.state = RPG.migrate(data);
+    RPG.lastReport = RPG.processDays();
+  } catch (e) {
+    RPG.state = previous;
+    RPG.lastReport = previousReport;
+    throw new Error("Fichier invalide");
+  }
   RPG.commit();
 };
 
