@@ -79,10 +79,10 @@
   }
 
   // ---------- Réglages d'affichage : thème et effet verre ----------
-  const THEME_KEY = "liferpg.theme", GLASS_KEY = "liferpg.glass", SIDE_KEY = "liferpg.sidebar";
+  const THEME_KEY = "liferpg.theme", GLASS_KEY = "liferpg.glass";
   function store(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
   function load(k, d) { try { return localStorage.getItem(k) || d; } catch (e) { return d; } }
-  const BAR_COLORS = { light: "#F8FAFC", dark: "#0B0F19" };
+  const BAR_COLORS = { light: "#F6F7FB", dark: "#0D0F14" };
   function syncThemeColor(t) {
     document.querySelectorAll('meta[name="theme-color"]').forEach(m => {
       if (!m.dataset.auto) m.dataset.auto = m.getAttribute("content");
@@ -90,7 +90,7 @@
     });
   }
   function applyTheme(t) {
-    if (t === "light" || t === "dark") root.dataset.theme = t; else delete root.dataset.theme;
+    root.dataset.theme = (t === "light" || t === "dark" || t === "auto") ? t : "dark";
     syncThemeColor(t);
   }
   function applyGlass(g) { if (g === "off") root.dataset.glass = "off"; else delete root.dataset.glass; }
@@ -189,9 +189,9 @@
           pointHoverRadius: 5, pointHoverBackgroundColor: cssVar("--tint"), pointHoverBorderColor: cssVar("--card"), pointHoverBorderWidth: 2,
           backgroundColor: c => {
             const a = c.chart.chartArea;
-            if (!a) return "rgba(59,130,246,.15)";
+            if (!a) return rgba(cssVar("--tint"), .14);
             const g = c.chart.ctx.createLinearGradient(0, a.top, 0, a.bottom);
-            g.addColorStop(0, "rgba(59,130,246,.34)"); g.addColorStop(1, "rgba(124,58,237,.02)");
+            g.addColorStop(0, rgba(cssVar("--tint"), .26)); g.addColorStop(1, rgba(cssVar("--tint"), .01));
             return g;
           }
         }] },
@@ -285,6 +285,7 @@
     const hpRatio = s.player.hp / s.player.maxHp;
 
     $("p-name").textContent = s.player.name;
+    $("q-greet-name").textContent = s.player.name;
     $("p-class").textContent = label;
     $("p-level").textContent = info.level;
     $("p-xp").textContent = info.into + "/" + info.need;
@@ -293,11 +294,7 @@
     $("xp-ring").style.strokeDashoffset = 100 - Math.round(info.pct * 100);
     setBar($("hp-fill"), hpRatio);
 
-    $("hud-name").textContent = s.player.name;
-    $("hud-lvl").textContent = "Niv. " + info.level;
-    $("hud-sub").textContent = label + " · " + s.player.hp + "/" + s.player.maxHp + " PV";
-    setBar($("hud-xp"), info.pct);
-    setBar($("hud-hp"), hpRatio);
+    if ($("hg-chip-lvl")) $("hg-chip-lvl").textContent = "Niv. " + info.level + " · " + s.player.hp + " PV";
 
     if (klass) {
       $("p-classdesc").textContent = klass.desc + " Bonus : +" + Math.round(RPG.CLASS_BONUS * 100) +
@@ -313,8 +310,10 @@
     }
     $("p-streak").textContent = "Série : " + RPG.streak() + " · Record : " + (s.player.bestStreak || 0);
     const look = { skin: s.player.avatar.skin, hair: s.player.avatar.hair, color: s.player.avatar.color, classId: klass ? klass.id : null, level: info.level };
-    $("p-avatar").innerHTML = Avatar.svg(look);
-    $("hud-avatar").innerHTML = Avatar.svg(look);
+    const avSvg = Avatar.svg(look);
+    $("p-avatar").innerHTML = avSvg;
+    $("hud-avatar").innerHTML = avSvg;
+    if ($("hg-chip-av")) $("hg-chip-av").innerHTML = avSvg;
     renderRadar(s);
     renderActivity(s);
 
@@ -343,21 +342,45 @@
   // ---------- Écran Quêtes ----------
   let popId = null;      // quête qu'on vient de cocher : seule elle joue l'animation
   let bossHit = false;   // le boss vient d'encaisser un coup : il tremble
+  let questFilter = "all", questSearch = "", questStat = "all";
 
   function renderQuests(s) {
     const day = RPG.todayKey();
     const d = new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
     $("q-date").textContent = d.charAt(0).toUpperCase() + d.slice(1);
 
+    const qTerm = questSearch.trim().toLowerCase();
+    const visible = s.quests.filter(q => {
+      const done = RPG.isDone(q, day);
+      if (questFilter === "todo" && done) return false;
+      if (questFilter === "done" && !done) return false;
+      if (questStat !== "all" && q.stat !== questStat) return false;
+      if (qTerm && q.title.toLowerCase().indexOf(qTerm) === -1) return false;
+      return true;
+    });
+
     const list = $("quest-list");
+    const isGrid = $("q-main").dataset.qview === "grid";
     list.textContent = "";
-    if (s.quests.length) {                      // en-tête du tableau (visible sur PC seulement)
+    if (isGrid && visible.length) {
+      const createLi = el("li", "hg-create-card");
+      const createBtn = el("button", "hg-create-inner");
+      createBtn.type = "button";
+      createBtn.dataset.act = "create";
+      createBtn.id = "hg-grid-create";
+      const plus = el("span", "hg-create-ico");
+      plus.innerHTML = svg('<circle cx="12" cy="12" r="10"/><path d="M12 8v8M8 12h8"/>');
+      const pill = el("span", "hg-create-pill", "Créer une nouvelle quête");
+      createBtn.append(plus, pill);
+      createLi.appendChild(createBtn);
+      list.appendChild(createLi);
+    } else if (visible.length) {                      // en-tête du tableau (visible sur PC en mode liste)
       const head = el("li", "qhead");
       head.setAttribute("aria-hidden", "true");
       ["", "Quête", "Stat", "Difficulté", "XP", ""].forEach(t => head.appendChild(el("span", "", t)));
       list.appendChild(head);
     }
-    s.quests.forEach(q => {
+    visible.forEach(q => {
       const done = RPG.isDone(q, day);
       const li = el("li", "quest" + (done ? " done" : "") + (q.id === popId ? " pop" : ""));
       li.dataset.id = q.id;
@@ -390,8 +413,10 @@
     $("q-progress").textContent = p.total ? p.done + "/" + p.total + " quêtes faites aujourd'hui" : "Aucune quête pour l'instant";
     $("q-pct").textContent = pct + "%";
     $("q-ring").style.strokeDashoffset = 100 - pct;
+    $("q-toolbar").hidden = p.total === 0;
     $("q-empty").hidden = p.total > 0;
-    list.hidden = p.total === 0;
+    $("q-filter-empty").hidden = !(p.total > 0 && visible.length === 0);
+    list.hidden = visible.length === 0;
 
     const streak = RPG.streak();
     const bonus = Math.round(RPG.streakBonus() * 100);
@@ -403,13 +428,22 @@
     $("c-hp").className = "tile-v" + (tired ? " warn" : "");
     $("c-hp-sub").textContent = tired ? "XP ÷2 : termine des quêtes pour te soigner" : "points de vie";
     setBar($("c-hp-bar"), s.player.hp / s.player.maxHp);
-    $("q-sub").textContent = !p.total ? "" : p.done === p.total ? "Journée terminée" : "Encore " + (p.total - p.done) + " à faire";
+    $("q-sub").textContent = !p.total ? "Crée ta première quête" : p.done === p.total ? "Journée terminée !" : "Encore " + (p.total - p.done) + " à faire";
     renderBoss(s);
   }
 
   function renderBoss(s) {
     const b = s.boss, card = $("boss-card");
     card.hidden = !b;
+    const pill = $("hg-top-pill"), pillText = $("hg-pill-text");
+    if (pill && pillText) {
+      pill.hidden = !b;
+      if (b) {
+        pillText.textContent = b.defeated
+          ? "Boss vaincu : " + b.name + " (+" + b.rewardXP + " XP)"
+          : b.name + " · " + b.hp + "/" + b.maxHp + " PV restants";
+      }
+    }
     if (!b) return;
     $("b-name").textContent = b.name;
     $("b-line").textContent = b.line || "";
@@ -456,12 +490,22 @@
   }
 
   // ---------- Écran Talents ----------
+  let talentFilter = "all";
   function renderTalents(s) {
     const tree = $("tree");
     tree.textContent = "";
     let unlocked = 0;
     RPG.STATS.forEach(def => {
       const lvl = s.stats[def.id].level;
+      const matching = RPG.TALENTS.filter(t => {
+        const on = lvl >= t.level;
+        if (on && t.stat === def.id) unlocked++;
+        if (t.stat !== def.id) return false;
+        if (talentFilter === "on") return on;
+        if (talentFilter === "locked") return !on;
+        return true;
+      });
+      if (!matching.length) return;
       const group = el("section", "tgroup card");
       group.style.setProperty("--c", statVar(def.id));
 
@@ -473,9 +517,8 @@
       head.append(ico, ttl);
 
       const chain = el("ol", "tchain");
-      RPG.TALENTS.filter(t => t.stat === def.id).forEach(t => {
+      matching.forEach(t => {
         const on = lvl >= t.level;
-        if (on) unlocked++;
         const li = el("li", "talent" + (on ? " on" : ""));
         li.title = t.name + " : " + t.desc;
         const node = el("span", "t-node");
@@ -564,6 +607,7 @@
     return new Date(a[0], a[1] - 1, a[2]).toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
   }
 
+  let achFilter = "all";
   function renderAchievements(s) {
     const total = RPG.ACHIEVEMENTS.length, got = s.achievements.length;
     const pct = Math.round(100 * got / total);
@@ -596,9 +640,16 @@
     const main = $("a-main");
     main.textContent = "";
     RPG.ACH_CATEGORIES.forEach(cat => {
-      const list = RPG.ACHIEVEMENTS.filter(a => a.cat === cat);
-      const done = list.filter(a => RPG.hasAch(a.id)).length;
-      main.appendChild(el("h2", "section", cat + " · " + done + "/" + list.length));
+      const allInCat = RPG.ACHIEVEMENTS.filter(a => a.cat === cat);
+      const done = allInCat.filter(a => RPG.hasAch(a.id)).length;
+      const list = allInCat.filter(a => {
+        const has = RPG.hasAch(a.id);
+        if (achFilter === "on") return has;
+        if (achFilter === "todo") return !has;
+        return true;
+      });
+      if (!list.length) return;
+      main.appendChild(el("h2", "section", cat + " · " + done + "/" + allInCat.length));
       const ul = el("ul", "alist");
       list.forEach(a => {
         const rec = s.achievements.find(x => x.id === a.id);
@@ -630,6 +681,9 @@
       });
       main.appendChild(ul);
     });
+    if (!main.childNodes.length) {
+      main.appendChild(el("p", "note", achFilter === "on" ? "Aucun succès débloqué pour l'instant." : "Tous les succès de cette vue sont débloqués !"));
+    }
   }
 
   // ---------- Mon personnage (Réglages) ----------
@@ -769,13 +823,111 @@
     const mode = fine && window.innerWidth >= 860 ? "desktop" : "mobile";
     if (root.dataset.device !== mode) {
       root.dataset.device = mode;
+      if (!load(QVIEW_KEY, "") && typeof applyQView === "function") {
+        applyQView(mode === "desktop" ? "grid" : "list");
+      }
       setTimeout(resizeCharts, 60);
     }
     placeNewButton();
   }
 
   // ---------- Démarrage ----------
-  RPG.STATS.forEach(d => $("f-stat").add(new Option(d.label, d.id)));
+  RPG.STATS.forEach(d => {
+    $("f-stat").add(new Option(d.label, d.id));
+    $("q-stat-filter").add(new Option(d.label, d.id));
+    $("quick-stat").add(new Option(d.label, d.id));
+  });
+  RPG.DIFFICULTIES.forEach(d => {
+    $("quick-diff").add(new Option(d.label + " (+" + d.xp + " XP)", d.id));
+  });
+  $("quick-diff").value = "moyen";
+  $("quick-form").addEventListener("submit", e => {
+    e.preventDefault();
+    const title = $("quick-title").value;
+    try {
+      RPG.addQuest({ title: title, stat: $("quick-stat").value, difficulty: $("quick-diff").value });
+      $("quick-title").value = "";
+      toast("Quête ajoutée !");
+    } catch (err) {
+      toast(err.message);
+      $("quick-title").focus();
+    }
+  });
+
+  const QVIEW_KEY = "liferpg.qview";
+  function applyQView(v) {
+    const mode = v === "grid" ? "grid" : "list";
+    $("q-main").dataset.qview = mode;
+    document.querySelectorAll("#q-view button").forEach(b => {
+      const on = b.dataset.view === mode;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
+    if (RPG.state) renderQuests(RPG.state);
+  }
+  applyQView(load(QVIEW_KEY, root.dataset.device === "desktop" ? "grid" : "list"));
+  $("q-view").addEventListener("click", e => {
+    const b = e.target.closest("button[data-view]");
+    if (!b) return;
+    applyQView(b.dataset.view);
+    store(QVIEW_KEY, b.dataset.view);
+  });
+
+  function syncQuestFilterUI() {
+    document.querySelectorAll("#q-filter button").forEach(b => {
+      const on = b.dataset.filter === questFilter;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", String(on));
+    });
+  }
+  $("q-filter").addEventListener("click", e => {
+    const b = e.target.closest("button[data-filter]");
+    if (!b) return;
+    questFilter = b.dataset.filter;
+    syncQuestFilterUI();
+    if (RPG.state) renderQuests(RPG.state);
+  });
+  $("q-search").addEventListener("input", e => {
+    questSearch = e.target.value;
+    if (RPG.state) renderQuests(RPG.state);
+  });
+  $("q-stat-filter").addEventListener("change", e => {
+    questStat = e.target.value;
+    if (RPG.state) renderQuests(RPG.state);
+  });
+  $("btn-clear-filters").addEventListener("click", () => {
+    questFilter = "all"; questSearch = ""; questStat = "all";
+    $("q-search").value = "";
+    $("q-stat-filter").value = "all";
+    syncQuestFilterUI();
+    if (RPG.state) renderQuests(RPG.state);
+  });
+  if ($("t-filter")) {
+    $("t-filter").addEventListener("click", e => {
+      const b = e.target.closest("button[data-tfilter]");
+      if (!b) return;
+      talentFilter = b.dataset.tfilter;
+      document.querySelectorAll("#t-filter button").forEach(x => {
+        const on = x.dataset.tfilter === talentFilter;
+        x.classList.toggle("active", on);
+        x.setAttribute("aria-selected", String(on));
+      });
+      if (RPG.state) renderTalents(RPG.state);
+    });
+  }
+  if ($("a-filter")) {
+    $("a-filter").addEventListener("click", e => {
+      const b = e.target.closest("button[data-afilter]");
+      if (!b) return;
+      achFilter = b.dataset.afilter;
+      document.querySelectorAll("#a-filter button").forEach(x => {
+        const on = x.dataset.afilter === achFilter;
+        x.classList.toggle("active", on);
+        x.setAttribute("aria-selected", String(on));
+      });
+      if (RPG.state) renderAchievements(RPG.state);
+    });
+  }
   RPG.DIFFICULTIES.forEach(d => {
     const label = el("label");
     const input = el("input");
@@ -785,24 +937,10 @@
   });
   $("f-diff").addEventListener("change", showReward);
 
-  function applySide(v) {
-    if (v === "collapsed") root.dataset.side = "collapsed"; else delete root.dataset.side;
-    $("side-toggle").setAttribute("aria-expanded", String(v !== "collapsed"));
-    $("side-toggle").setAttribute("aria-label", v === "collapsed" ? "Agrandir le menu" : "Réduire le menu");
-    setTimeout(resizeCharts, 320);
-  }
-  function toggleSide() {
-    const v = root.dataset.side === "collapsed" ? "open" : "collapsed";
-    applySide(v);
-    store(SIDE_KEY, v);
-  }
-  applySide(load(SIDE_KEY, "open"));
-  $("side-toggle").addEventListener("click", toggleSide);
-
   detectDevice();
   window.addEventListener("resize", detectDevice);
 
-  const savedTheme = load(THEME_KEY, "auto");
+  const savedTheme = load(THEME_KEY, "dark");
   applyTheme(savedTheme);
   const ti = document.querySelector('#theme-seg input[value="' + savedTheme + '"]');
   if (ti) ti.checked = true;
@@ -973,6 +1111,29 @@
   dlg.addEventListener("cancel", e => { e.preventDefault(); closeSheet({ instant: true }); });   // Échap : instantané
 
   $("btn-new").addEventListener("click", () => openDialog(null));
+  if ($("hg-hero-cta")) $("hg-hero-cta").addEventListener("click", () => {
+    const nextChk = document.querySelector("#quest-list .quest:not(.done) .check");
+    if (nextChk) {
+      const card = nextChk.closest(".quest");
+      card.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "center" });
+      popEl(card);
+      nextChk.focus({ preventScroll: true });
+    } else {
+      openDialog(null);
+    }
+  });
+  if ($("hg-pill-btn")) $("hg-pill-btn").addEventListener("click", () => {
+    const bc = $("boss-card");
+    if (bc && !bc.hidden) {
+      bc.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "center" });
+      popEl(bc);
+    } else {
+      location.hash = "#perso";
+    }
+  });
+  if ($("qa-arena")) $("qa-arena").addEventListener("click", () => {
+    setTimeout(() => { const a = $("arena-section"); if (a) a.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" }); }, 60);
+  });
   $("btn-examples").addEventListener("click", () => RPG.addPresetQuests());
   $("f-cancel").addEventListener("click", () => closeSheet());
   $("dlg").addEventListener("click", e => {            // toucher en dehors de la feuille la ferme
@@ -1002,6 +1163,7 @@
   $("quest-list").addEventListener("click", e => {
     const btn = e.target.closest("[data-act]");
     if (!btn) return;
+    if (btn.dataset.act === "create") { openDialog(null); return; }
     const id = btn.closest("li").dataset.id;
     if (btn.dataset.act === "edit") { openDialog(id); return; }
     const q = RPG.findQuest(id);
@@ -1030,14 +1192,13 @@
 
   $("in-name").addEventListener("change", e => RPG.setName(e.target.value));
 
-  // raccourcis clavier : N = nouvelle quête, 1 à 4 = changer d'écran
+  // raccourcis clavier : N = nouvelle quête, 1 à 5 = changer d'écran
   document.addEventListener("keydown", e => {
     if (e.metaKey || e.ctrlKey || e.altKey || $("dlg").open) return;
     const tag = (e.target.tagName || "").toLowerCase();
     if (tag === "input" || tag === "select" || tag === "textarea") return;
     if (e.key === "n" || e.key === "N") { e.preventDefault(); location.hash = "#quetes"; show(); openDialog(null, { instant: true }); }
     else if (e.key >= "1" && e.key <= "5") location.hash = "#" + SCREENS[Number(e.key) - 1];
-    else if (e.key === "[" && root.dataset.device === "desktop") toggleSide();
   });
 
   $("btn-tour").addEventListener("click", () => { if (window.Tour) Tour.start({ replay: true }); });

@@ -242,6 +242,8 @@ window.Tour = (function () {
     if (!bubble) return;
     const t = targetCheck();
     if (!t || RPG.todayProgress().done > 0) { dismissCoach(); return; }
+    if (t.offsetParent === null) { bubble.hidden = true; return; }
+    bubble.hidden = false;
     t.classList.add("coach");
     const r = t.getBoundingClientRect(), w = bubble.offsetWidth, h = bubble.offsetHeight;
     const left = Math.max(12, Math.min(innerWidth - w - 12, r.left - 6));
@@ -257,6 +259,7 @@ window.Tour = (function () {
     document.querySelectorAll(".check.coach").forEach(n => n.classList.remove("coach"));
     window.removeEventListener("resize", place);
     window.removeEventListener("scroll", place, true);
+    window.removeEventListener("hashchange", place);
   }
   function coach() {
     if (bubble || !targetCheck() || RPG.todayProgress().done > 0) return;
@@ -270,6 +273,7 @@ window.Tour = (function () {
     document.body.appendChild(bubble);
     window.addEventListener("resize", place);
     window.addEventListener("scroll", place, true);
+    window.addEventListener("hashchange", place);
     place();
     RPG.onChange(() => { if (bubble) place(); });                 // la liste est redessinée à chaque changement
   }
