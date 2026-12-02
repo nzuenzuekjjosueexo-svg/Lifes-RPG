@@ -367,6 +367,68 @@ test("version plus récente trouvée au démarrage : une copie intacte est gard�
   assert.strictEqual(RPG.state.player.xp, 260);
 });
 
+// ---------- v2 : Or, Récurrences, Boutique & Limite Freemium ----------
+test("or : gagner de l'or (quête + journée parfaite) puis annuler restaure exactement le solde", () => {
+  fresh("2026-11-02");
+  const q = quest("Courir", "force", "difficile");
+  const before = clone(RPG.state);
+  const r = RPG.completeQuest(q.id);
+  assert.strictEqual(r.gold, 20);
+  assert.strictEqual(r.perfectGold, RPG.PERFECT_DAY_GOLD);
+  assert.strictEqual(RPG.state.player.gold, 20 + RPG.PERFECT_DAY_GOLD);
+  RPG.undoQuest(q.id);
+  assert.strictEqual(RPG.state.player.gold, before.player.gold);
+  assert.strictEqual(RPG.state.days["2026-11-02"], undefined);
+});
+
+test("récurrences : weekdays, custom et once respectent le planning et évitent les pénalités injustes", () => {
+  fresh("2026-11-02"); // lundi
+  const w = RPG.addQuest({ title: "Semaine", stat: "discipline", difficulty: "moyen", recurrence: "weekdays" });
+  const c = RPG.addQuest({ title: "Mercredi", stat: "force", difficulty: "moyen", recurrence: "custom", daysOfWeek: [2] });
+  const o = RPG.addQuest({ title: "Ponctuelle", stat: "intellect", difficulty: "facile", recurrence: "once" });
+
+  assert.strictEqual(RPG.isQuestScheduledFor(w, "2026-11-02"), true);
+  assert.strictEqual(RPG.isQuestScheduledFor(w, "2026-11-07"), false); // samedi
+  assert.strictEqual(RPG.isQuestScheduledFor(c, "2026-11-04"), true);  // mercredi
+  assert.strictEqual(RPG.isQuestScheduledFor(c, "2026-11-05"), false); // jeudi
+  assert.strictEqual(RPG.isQuestScheduledFor(o, "2026-11-02"), true);
+
+  setDay("2026-11-09"); // une semaine plus tard sans valider
+  const rep = RPG.refreshDay();
+  // 'once' ne doit jamais faire perdre de PV ; 'c' n'était prévu que mercredi (1 fois)
+  assert.ok(rep.missed < 12);
+});
+
+test("boutique : récompenses réelles et cosmétiques déduisent l'or et s'équipent", () => {
+  fresh("2026-11-02");
+  RPG.state.player.gold = 100;
+  const rw = RPG.addReward({ title: "Épisode de série", cost: 40, icon: "star" });
+  RPG.redeemReward(rw.id);
+  assert.strictEqual(RPG.state.player.gold, 60);
+  assert.strictEqual(RPG.state.shopRewards[0].redeemedCount, 1);
+  assert.throws(() => RPG.redeemReward(RPG.addReward({ title: "Luxe", cost: 120 }).id), /manque/);
+
+  const cos = RPG.buyOrEquipCosmetic("frame-ember", false);
+  assert.strictEqual(cos.bought, true);
+  assert.strictEqual(cos.equipped, true);
+  assert.strictEqual(RPG.state.player.gold, 10);
+  assert.strictEqual(RPG.state.player.cosmetics.frame, "frame-ember");
+  assert.throws(() => RPG.buyOrEquipCosmetic("frame-royal", false), /Pro/);
+});
+
+test("freemium : limite à 7 quêtes actives sans Pro, illimité avec Pro", () => {
+  fresh("2026-11-02");
+  for (let i = 0; i < RPG.FREE_QUEST_LIMIT; i++) {
+    RPG.addQuest({ title: "Quête " + i, stat: "force", difficulty: "facile" }, { enforceFreeLimit: true, isPro: false });
+  }
+  assert.throws(
+    () => RPG.addQuest({ title: "Trop", stat: "force", difficulty: "facile" }, { enforceFreeLimit: true, isPro: false }),
+    /Limite gratuite/
+  );
+  const proQ = RPG.addQuest({ title: "Illimitée", stat: "force", difficulty: "facile" }, { enforceFreeLimit: true, isPro: true });
+  assert.strictEqual(proQ.title, "Illimitée");
+});
+
 // ---------- Exécution ----------
 let failed = 0;
 tests.forEach(t => {

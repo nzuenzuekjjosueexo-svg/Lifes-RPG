@@ -1,0 +1,357 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'nzuenzuekjjosueexo@gmail.com';
+    }
+
+    function isValidCodeHash(id) {
+      return id is string && id.size() == 64 && id.matches('^[a-f0-9]{64}$');
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isValidStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
+    }
+
+    function isValidMapList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is map);
+    }
+
+    // Entity Validation Blueprints
+    function isValidProfile(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'xp', 'level', 'hp', 'maxHp', 'gold',
+          'bestStreak', 'lastCheckedDay', 'avatar', 'stats', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'xp', 'level', 'hp', 'maxHp', 'gold',
+          'bestStreak', 'classId', 'lastCheckedDay', 'badge', 'avatar', 'stats',
+          'unlockedCosmetics', 'talents', 'achievements', 'loot', 'boss', 'bossLog',
+          'arena', 'days', 'flags', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && isNonEmptyString(data.name, 24)
+        && data.xp is int && data.xp >= 0 && data.xp <= 100000000
+        && data.level is int && data.level >= 1 && data.level <= 9999
+        && data.hp is int && data.hp >= 0 && data.hp <= 10000
+        && data.maxHp is int && data.maxHp >= 1 && data.maxHp <= 10000
+        && data.gold is int && data.gold >= 0 && data.gold <= 10000000
+        && data.bestStreak is int && data.bestStreak >= 0 && data.bestStreak <= 10000
+        && data.lastCheckedDay is string && data.lastCheckedDay.size() == 10
+        && data.lastCheckedDay.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.avatar is map && data.avatar.size() <= 12
+        && data.stats is map && data.stats.size() <= 8
+        && (!('classId' in data) || data.classId == null || (data.classId is string && data.classId.size() <= 24))
+        && (!('badge' in data) || data.badge == null || (data.badge is string && data.badge.size() <= 40))
+        && (!('unlockedCosmetics' in data) || isValidStringList(data.unlockedCosmetics, 60))
+        && (!('talents' in data) || isValidStringList(data.talents, 40))
+        && (!('achievements' in data) || isValidMapList(data.achievements, 60))
+        && (!('loot' in data) || isValidMapList(data.loot, 100))
+        && (!('boss' in data) || data.boss == null || (data.boss is map && data.boss.size() <= 16))
+        && (!('bossLog' in data) || isValidMapList(data.bossLog, 52))
+        && (!('arena' in data) || (data.arena is map && data.arena.size() <= 10))
+        && (!('days' in data) || (data.days is map && data.days.size() <= 400))
+        && (!('flags' in data) || (data.flags is map && data.flags.size() <= 10))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQuest(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'stat', 'difficulty', 'recurrence', 'done', 'archived', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'stat', 'difficulty', 'recurrence', 'daysOfWeek',
+          'done', 'archived', 'clientCreatedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && isNonEmptyString(data.title, 60)
+        && data.stat is string && data.stat.size() <= 20
+        && data.stat in ['force', 'intellect', 'discipline', 'creativite', 'vitalite']
+        && data.difficulty is string && data.difficulty.size() <= 20
+        && data.difficulty in ['facile', 'moyen', 'difficile']
+        && data.recurrence is string && data.recurrence.size() <= 20
+        && data.recurrence in ['daily', 'weekdays', 'custom', 'once']
+        && (!('daysOfWeek' in data) || (data.daysOfWeek is list && data.daysOfWeek.size() <= 7 && (data.daysOfWeek.size() == 0 || data.daysOfWeek[0] is int)))
+        && data.done is map && data.done.size() <= 400
+        && data.archived is bool
+        && (!('clientCreatedAt' in data) || (data.clientCreatedAt is string && data.clientCreatedAt.size() <= 40))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidShopReward(data, userId) {
+      return data.keys().hasAll(['ownerId', 'title', 'cost', 'redeemedCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'title', 'note', 'cost', 'icon', 'redeemedCount', 'lastRedeemedAt', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && isNonEmptyString(data.title, 60)
+        && (!('note' in data) || (data.note is string && data.note.size() <= 120))
+        && data.cost is int && data.cost >= 5 && data.cost <= 10000
+        && (!('icon' in data) || (data.icon is string && data.icon.size() <= 24))
+        && data.redeemedCount is int && data.redeemedCount >= 0 && data.redeemedCount <= 9999
+        && (!('lastRedeemedAt' in data) || data.lastRedeemedAt == null || (data.lastRedeemedAt is string && data.lastRedeemedAt.size() <= 40))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAccountMeta(data, userId) {
+      return data.keys().hasAll(['ownerId', 'plan', 'trialUsed', 'aiCallsToday', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'plan', 'trialUsed', 'trialStartedAt', 'proExpiresAt',
+          'redeemedCodeHash', 'aiCallsToday', 'aiLastDay', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.plan is string && data.plan.size() <= 20
+        && data.plan in ['free', 'pro_trial', 'pro']
+        && data.trialUsed is bool
+        && (!('trialStartedAt' in data) || data.trialStartedAt == null || (data.trialStartedAt is string && data.trialStartedAt.size() <= 40))
+        && (!('proExpiresAt' in data) || data.proExpiresAt == null || (data.proExpiresAt is string && data.proExpiresAt.size() <= 40))
+        && (!('redeemedCodeHash' in data) || data.redeemedCodeHash == null || isValidCodeHash(data.redeemedCodeHash))
+        && data.aiCallsToday is int && data.aiCallsToday >= 0 && data.aiCallsToday <= 100
+        && (!('aiLastDay' in data) || data.aiLastDay == null || (data.aiLastDay is string && data.aiLastDay.size() <= 12))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProCode(data, codeHash) {
+      return data.keys().hasAll([
+          'codeHash', 'label', 'durationDays', 'status', 'createdByEmail', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'codeHash', 'label', 'durationDays', 'status', 'createdByEmail',
+          'redeemedBy', 'redeemedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidCodeHash(data.codeHash)
+        && data.codeHash == codeHash
+        && isNonEmptyString(data.label, 60)
+        && data.durationDays is int && data.durationDays >= 0 && data.durationDays <= 36500
+        && data.status is string && data.status.size() <= 16
+        && data.status in ['unused', 'used']
+        && isNonEmptyString(data.createdByEmail, 120)
+        && (!('redeemedBy' in data) || data.redeemedBy == null || isValidId(data.redeemedBy))
+        && (!('redeemedAt' in data) || data.redeemedAt == null || data.redeemedAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Connection diagnostic check document
+    match /test/connection {
+      allow get: if isSignedIn();
+      allow list, write: if false;
+    }
+
+    // Main Hero Profile Document
+    match /users/{userId}/profile/{docId} {
+      allow get: if isValidId(userId) && isValidId(docId) && docId == 'main' && isVerifiedOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId) && isValidId(docId) && docId == 'main'
+        && isVerifiedOwner(userId)
+        && isValidProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isValidId(docId) && docId == 'main'
+        && isVerifiedOwner(userId)
+        && isValidProfile(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'xp', 'level', 'hp', 'maxHp', 'gold', 'bestStreak', 'classId',
+            'lastCheckedDay', 'badge', 'avatar', 'stats', 'unlockedCosmetics',
+            'talents', 'achievements', 'loot', 'boss', 'bossLog', 'arena',
+            'days', 'flags', 'updatedAt'
+          ])
+        );
+      allow delete: if false;
+    }
+
+    // User Quests Collection
+    match /users/{userId}/quests/{questId} {
+      allow get: if isValidId(userId) && isValidId(questId) && isVerifiedOwner(userId);
+      allow list: if isValidId(userId) && isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+      allow create: if isValidId(userId) && isValidId(questId)
+        && isVerifiedOwner(userId)
+        && isValidQuest(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isValidId(questId)
+        && isVerifiedOwner(userId)
+        && isValidQuest(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'stat', 'difficulty', 'recurrence', 'daysOfWeek',
+            'done', 'archived', 'clientCreatedAt', 'updatedAt'
+          ])
+        );
+      allow delete: if isValidId(userId) && isValidId(questId)
+        && isVerifiedOwner(userId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // Custom Shop Rewards Collection
+    match /users/{userId}/shopRewards/{rewardId} {
+      allow get: if isValidId(userId) && isValidId(rewardId) && isVerifiedOwner(userId);
+      allow list: if isValidId(userId) && isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+      allow create: if isValidId(userId) && isValidId(rewardId)
+        && isVerifiedOwner(userId)
+        && isValidShopReward(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isValidId(rewardId)
+        && isVerifiedOwner(userId)
+        && isValidShopReward(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'note', 'cost', 'icon', 'redeemedCount', 'lastRedeemedAt', 'updatedAt'
+          ])
+        );
+      allow delete: if isValidId(userId) && isValidId(rewardId)
+        && isVerifiedOwner(userId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // Private Account & Subscription Metadata
+    match /users/{userId}/private/{docId} {
+      allow get: if isValidId(userId) && isValidId(docId) && docId == 'account' && isVerifiedOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId) && isValidId(docId) && docId == 'account'
+        && isVerifiedOwner(userId)
+        && isValidAccountMeta(incoming(), userId)
+        && incoming().plan == 'free'
+        && incoming().trialUsed == false
+        && incoming().aiCallsToday == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isValidId(docId) && docId == 'account'
+        && isVerifiedOwner(userId)
+        && isValidAccountMeta(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Activate 14-day Pro trial once
+          (
+            existing().plan == 'free'
+            && existing().trialUsed == false
+            && incoming().plan == 'pro_trial'
+            && incoming().trialUsed == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['plan', 'trialUsed', 'trialStartedAt', 'updatedAt'])
+          )
+          // Action 2: Track daily AI Coach usage without altering plan/trial
+          || (
+            incoming().plan == existing().plan
+            && incoming().trialUsed == existing().trialUsed
+            && incoming().diff(existing()).affectedKeys().hasOnly(['aiCallsToday', 'aiLastDay', 'updatedAt'])
+          )
+          // Action 3: Redeem an unused Pass Pro code atomically
+          || (
+            incoming().plan == 'pro'
+            && incoming().trialUsed == existing().trialUsed
+            && isValidCodeHash(incoming().redeemedCodeHash)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['plan', 'proExpiresAt', 'redeemedCodeHash', 'updatedAt'])
+            && get(/databases/$(database)/documents/proCodes/$(incoming().redeemedCodeHash)).data.status == 'unused'
+            && getAfter(/databases/$(database)/documents/proCodes/$(incoming().redeemedCodeHash)).data.status == 'used'
+            && getAfter(/databases/$(database)/documents/proCodes/$(incoming().redeemedCodeHash)).data.redeemedBy == request.auth.uid
+          )
+          // Action 4: Admin escape hatch to toggle Pro on own account
+          || (
+            isAdmin()
+            && incoming().plan in ['free', 'pro']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['plan', 'proExpiresAt', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // Prepaid Pass Pro Vouchers (hashed by SHA-256)
+    match /proCodes/{codeHash} {
+      allow get: if isValidId(codeHash) && isValidCodeHash(codeHash)
+        && isSignedIn() && request.auth.token.email_verified == true
+        && (isAdmin() || (resource != null && (resource.data.status == 'unused' || resource.data.redeemedBy == request.auth.uid)));
+      allow list: if isAdmin() && resource.data.createdByEmail == 'nzuenzuekjjosueexo@gmail.com';
+      allow create: if isValidId(codeHash) && isValidCodeHash(codeHash)
+        && isAdmin()
+        && isValidProCode(incoming(), codeHash)
+        && incoming().createdByEmail == request.auth.token.email
+        && incoming().status == 'unused'
+        && (!('redeemedBy' in incoming()) || incoming().redeemedBy == null)
+        && (!('redeemedAt' in incoming()) || incoming().redeemedAt == null)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(codeHash) && isValidCodeHash(codeHash)
+        && isSignedIn() && request.auth.token.email_verified == true
+        && isValidProCode(incoming(), codeHash)
+        && incoming().codeHash == existing().codeHash
+        && incoming().durationDays == existing().durationDays
+        && incoming().createdByEmail == existing().createdByEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().status == 'unused'
+        && (
+          // Action 1: Verified user redeems unused Pass Pro code atomically
+          (
+            incoming().label == existing().label
+            && incoming().status == 'used'
+            && incoming().redeemedBy == request.auth.uid
+            && incoming().redeemedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'redeemedBy', 'redeemedAt', 'updatedAt'])
+            && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)/private/account).data.plan == 'pro'
+            && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)/private/account).data.redeemedCodeHash == codeHash
+          )
+          // Action 2: Admin updates voucher label while still unused
+          || (
+            isAdmin()
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(codeHash) && isValidCodeHash(codeHash)
+        && isAdmin()
+        && existing().status == 'unused';
+    }
+  }
+}

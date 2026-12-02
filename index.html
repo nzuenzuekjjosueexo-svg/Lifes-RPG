@@ -2,28 +2,33 @@
 <html lang="fr">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0D0F14" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#F5F7FB" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0D0F14">
 <meta name="color-scheme" content="dark light">
 <title>Life RPG</title>
-<meta name="description" content="Transforme tes habitudes en aventure : quêtes, niveaux, boss, talents et succès.">
+<meta name="description" content="Transforme tes habitudes en aventure : quêtes, or, boutique, coach IA, sync cloud, boss et succès.">
 <meta property="og:title" content="Life RPG">
-<meta property="og:description" content="Transforme tes habitudes en aventure : quêtes, niveaux, boss, talents et succès.">
+<meta property="og:description" content="Transforme tes habitudes en aventure : quêtes, or, boutique, coach IA, sync cloud, boss et succès.">
 <meta name="application-name" content="Life RPG">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Life RPG">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="manifest" href="manifest.webmanifest">
+<link rel="manifest" href="manifest.webmanifest?v=9">
 <link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="icons/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap">
-<script>(function(){var d=document.documentElement;try{var t=localStorage.getItem("liferpg.theme");d.dataset.theme=(t==="light"||t==="dark"||t==="auto")?t:"dark";if(localStorage.getItem("liferpg.glass")==="off")d.dataset.glass="off"}catch(e){d.dataset.theme="dark"}
+<script src="payments.js?v=9"></script>
+<script>(function(){var d=document.documentElement;var t="dark";try{t=localStorage.getItem("liferpg.theme");t=(t==="light"||t==="dark"||t==="auto")?t:"dark";d.dataset.theme=t;if(localStorage.getItem("liferpg.glass")==="off")d.dataset.glass="off";var hb=localStorage.getItem("liferpg.hidebar");if(hb==="open")d.dataset.hidebar="open";var sk=localStorage.getItem("liferpg.skin");if(sk&&sk!=="studio")d.dataset.skin=sk}catch(e){d.dataset.theme="dark"}
+try{d.dataset.payments=(window.Payments&&!window.Payments.isEnabled())?"off":"on"}catch(e){d.dataset.payments="off"}
+try{var c=t==="light"?"#F5F7FB":t==="dark"?"#0D0F14":"";document.querySelectorAll('meta[name="theme-color"]').forEach(function(m){if(!m.dataset.auto)m.dataset.auto=m.getAttribute("content");m.setAttribute("content",c||m.dataset.auto)})}catch(e){}
 try{d.dataset.device=(matchMedia("(hover: hover) and (pointer: fine)").matches&&innerWidth>=860)?"desktop":"mobile"}catch(e){d.dataset.device="mobile"}})()</script>
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs><linearGradient id="g-ring" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#00D4FF"/><stop offset="100%" stop-color="#3B82F6"/></linearGradient></defs></svg>
@@ -32,7 +37,7 @@ try{d.dataset.device=(matchMedia("(hover: hover) and (pointer: fine)").matches&&
 
 <main class="app">
 
-  <!-- Quêtes (Accueil style HeyGen) -->
+  <!-- Quêtes (Accueil Studio) -->
   <section class="screen" id="screen-quetes">
     <header class="large hg-home-head">
       <div class="hg-greet-row">
@@ -47,14 +52,23 @@ try{d.dataset.device=(matchMedia("(hover: hover) and (pointer: fine)").matches&&
         </div>
       </div>
       <div class="tb-actions" id="tb-actions">
+        <a href="#boutique" class="hg-gold-chip" id="hg-gold-chip" aria-label="Voir la boutique et mon or">
+          <span class="gold-coin" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v8M9.5 10.5h5"/></svg></span>
+          <span class="num" id="hg-gold-val">0</span>
+          <small>Or</small>
+        </a>
         <a href="#perso" class="hg-hero-chip" id="hg-hero-chip" aria-label="Voir mon profil de héros">
           <span class="hg-chip-av" id="hg-chip-av"></span>
           <span class="hg-chip-lvl" id="hg-chip-lvl">Niv. 1</span>
         </a>
+        <button type="button" class="hg-ai-btn" id="btn-ai-coach" title="Coach IA Life RPG">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 1.9 4.7L18.5 9.5l-4.6 1.8L12 16l-1.9-4.7L5.5 9.5l4.6-1.8L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>
+          <span>Coach IA</span>
+        </button>
       </div>
     </header>
 
-    <!-- Piste 3 colonnes inspirée du haut de HeyGen Home -->
+    <!-- Piste 3 colonnes -->
     <div class="hg-track">
       <div class="card tile summary t-progress">
         <div class="ring-wrap">
@@ -119,8 +133,12 @@ try{d.dataset.device=(matchMedia("(hover: hover) and (pointer: fine)").matches&&
               <select id="quick-stat" aria-label="Statistique de la quête"></select>
             </label>
             <label class="hg-chip">
-              <span>Difficulté</span>
+              <span>Diff.</span>
               <select id="quick-diff" aria-label="Difficulté de la quête"></select>
+            </label>
+            <label class="hg-chip">
+              <span>Rythme</span>
+              <select id="quick-rec" aria-label="Récurrence de la quête"></select>
             </label>
           </div>
           <button type="submit" class="hg-comp-btn" id="quick-submit">Ajouter</button>
@@ -128,12 +146,13 @@ try{d.dataset.device=(matchMedia("(hover: hover) and (pointer: fine)").matches&&
       </form>
     </div>
 
-    <!-- Section Mes quêtes (grille 4 colonnes style Mes vidéos) -->
+    <!-- Section Mes quêtes -->
     <div class="col-main" id="q-main" data-qview="grid">
       <div class="hg-sec-head">
         <h2 class="hg-sec-title">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.8 2.8L16 9.5"/></svg>
           <span>Mes quêtes</span>
+          <span class="q-quota" id="q-quota"></span>
         </h2>
         <div class="q-toolbar" id="q-toolbar">
           <div class="q-tabs" id="q-filter" role="tablist" aria-label="Filtrer les quêtes">
@@ -169,19 +188,19 @@ try{d.dataset.device=(matchMedia("(hover: hover) and (pointer: fine)").matches&&
       <button id="btn-new" class="primary" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Nouvelle quête</button>
     </div>
 
-    <!-- Section Accès rapide en bas (style Applications 4 pilules) -->
+    <!-- Accès rapide -->
     <div class="hg-apps-section">
       <div class="hg-sec-head">
         <h2 class="hg-sec-title">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
           <span>Accès rapide</span>
         </h2>
-        <a href="#perso" class="hg-see-all">Voir tout</a>
+        <a href="#boutique" class="hg-see-all">Aller à la boutique</a>
       </div>
       <div class="hg-apps-grid">
-        <a href="#perso" class="hg-app-pill">
-          <span class="hg-app-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="10" r="3"/><path d="M6.2 18.2c1.3-2.2 3.3-3.2 5.8-3.2s4.5 1 5.8 3.2"/><circle cx="12" cy="12" r="9"/></svg></span>
-          <span>Héros &amp; Radar</span>
+        <a href="#boutique" class="hg-app-pill" id="qa-boutique">
+          <span class="hg-app-ico gold"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 7h12l-1 13H7L6 7z"/><path d="M9 7V6a3 3 0 0 1 6 0v1"/></svg></span>
+          <span>Boutique &amp; Or</span>
         </a>
         <a href="#perso" class="hg-app-pill" id="qa-arena">
           <span class="hg-app-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6L9 21l-3-3L14 4zM6 18l-3 3M8 14l4 4"/></svg></span>
@@ -199,78 +218,183 @@ try{d.dataset.device=(matchMedia("(hover: hover) and (pointer: fine)").matches&&
     </div>
   </section>
 
-  <!-- Héros (bannière vedette style HeyGen Bibliothèque) -->
-  <section class="screen" id="screen-perso" hidden>
-    <header class="large"><div><h1>Héros</h1></div></header>
+  <!-- Boutique & Défis -->
+  <section class="screen" id="screen-boutique" hidden>
+    <header class="large">
+      <div>
+        <h1>Boutique</h1>
+        <p class="date">Dépense ton Or gagné en récompenses réelles et cosmétiques.</p>
+      </div>
+      <div class="shop-wallet" aria-label="Solde d'Or disponible">
+        <span class="gold-coin"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v8M9.5 10.5h5"/></svg></span>
+        <div>
+          <span class="shop-wallet-lbl">Solde</span>
+          <b class="num" id="shop-gold-val">0 Or</b>
+        </div>
+      </div>
+    </header>
 
-    <div class="hg-feature-banner">
+    <div class="hg-feature-banner shop-banner">
       <div class="hg-fb-copy">
-        <h2>Profil du héros</h2>
-        <p>Fais évoluer ton personnage en complétant tes quêtes quotidiennes, équilibre tes cinq statistiques et affronte l'arène.</p>
-        <a href="#reglages" class="hg-fb-btn">Personnaliser l'avatar <span aria-hidden="true">→</span></a>
+        <h2>Récompenses sur mesure</h2>
+        <p>Chaque quête validée, journée parfaite, boss vaincu et duel remporté te rapporte de l'Or. Transforme tes efforts en pauses sans culpabilité ou en style unique.</p>
+        <a href="#quetes" class="hg-fb-btn">Gagner plus d'Or <span aria-hidden="true">→</span></a>
       </div>
-      <div class="card profile hg-fb-card">
-        <div class="ring-wrap">
-          <svg viewBox="0 0 64 64" aria-hidden="true"><circle class="ring-bg" cx="32" cy="32" r="27"/><circle class="ring-fg" id="xp-ring" cx="32" cy="32" r="27" pathLength="100"/></svg>
-          <div class="ring-center"><span class="p-avatar" id="p-avatar"></span></div>
-          <span class="lvl-pill">Niv. <b id="p-level">1</b></span>
+      <form class="card hg-fb-card shop-create-form" id="rw-form">
+        <p class="eyebrow">Créer une récompense réelle</p>
+        <div class="shop-form-grid">
+          <input id="rw-title" type="text" maxlength="60" placeholder="Ex. 1 épisode de série, Café latte…" required aria-label="Titre de la récompense">
+          <div class="shop-form-row">
+            <label class="hg-chip">
+              <span>Coût (Or)</span>
+              <input id="rw-cost" type="number" min="5" max="10000" step="5" value="40" required>
+            </label>
+            <label class="hg-chip">
+              <span>Icône</span>
+              <select id="rw-icon" aria-label="Icône">
+                <option value="star">Étoile</option>
+                <option value="flame">Plaisir</option>
+                <option value="sword">Jeu</option>
+                <option value="crown">Sortie</option>
+              </select>
+            </label>
+            <button type="submit" class="primary">Ajouter</button>
+          </div>
+          <input id="rw-note" type="text" maxlength="120" placeholder="Note optionnelle (ex. 45 min de pause)" aria-label="Note optionnelle">
         </div>
-        <div class="profile-text">
-          <p class="eyebrow" id="p-class">Novice</p>
-          <p class="name" id="p-name">Joueur</p>
-          <p class="badge" id="p-badge" hidden></p>
-          <p class="sub"><b id="p-xp">0</b> XP · Vie <b id="p-hp">100</b>/<b id="p-maxhp">100</b></p>
-          <div class="progress" aria-label="Vie"><span id="hp-fill"></span></div>
+      </form>
+    </div>
+
+    <div class="hg-sec-head">
+      <h2 class="hg-sec-title">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.7 5.5 6 .9-4.4 4.2 1 6-5.3-2.8-5.3 2.8 1-6-4.4-4.2 6-.9L12 3z"/></svg>
+        <span>Mes récompenses réelles</span>
+      </h2>
+    </div>
+    <div class="rw-presets" id="rw-presets"></div>
+    <ul class="rw-grid" id="rw-list"></ul>
+    <div class="empty card" id="rw-empty" hidden>
+      <p>Aucune récompense personnelle créée. Ajoute-en une ci-dessus ou choisis une idée rapide !</p>
+    </div>
+
+    <div class="hg-sec-head" style="margin-top:28px;">
+      <h2 class="hg-sec-title">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        <span>Cosmétiques &amp; Thèmes Studio</span>
+      </h2>
+      <div class="q-tabs" id="cos-filter" role="tablist" aria-label="Filtrer les cosmétiques">
+        <button type="button" role="tab" aria-selected="true" data-cfilter="all" class="active">Tous</button>
+        <button type="button" role="tab" aria-selected="false" data-cfilter="frame">Cadres</button>
+        <button type="button" role="tab" aria-selected="false" data-cfilter="acc">Accessoires</button>
+        <button type="button" role="tab" aria-selected="false" data-cfilter="themeSkin">Thèmes</button>
+      </div>
+    </div>
+    <ul class="cos-grid" id="cos-grid"></ul>
+
+    <div class="hg-sec-head" style="margin-top:28px;">
+      <h2 class="hg-sec-title">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
+        <span>Packs de défis guidés</span>
+      </h2>
+    </div>
+    <ul class="packs-grid" id="packs-grid"></ul>
+  </section>
+
+  <!-- Héros (avec sous-vues : Profil, Arène, Activité) -->
+  <section class="screen" id="screen-perso" hidden>
+    <header class="large">
+      <div><h1>Héros</h1></div>
+      <div class="tb-actions">
+        <a href="#succes" class="hg-fb-btn">Succès &amp; Trophées <span aria-hidden="true">→</span></a>
+      </div>
+    </header>
+
+    <div class="hg-pill-bar" id="hero-subtabs" role="tablist" aria-label="Sections du héros">
+      <button type="button" role="tab" aria-selected="true" data-hview="overview" class="active">Vue d'ensemble</button>
+      <button type="button" role="tab" aria-selected="false" data-hview="arena">Arène &amp; Boss</button>
+      <button type="button" role="tab" aria-selected="false" data-hview="activity">Activité</button>
+    </div>
+
+    <div id="hero-pane-overview">
+      <div class="hg-feature-banner">
+        <div class="hg-fb-copy">
+          <h2>Profil du héros</h2>
+          <p>Fais évoluer ton personnage en complétant tes quêtes quotidiennes, équipe des cosmétiques de la Boutique et équilibre tes cinq stats.</p>
+          <div class="hg-fb-actions">
+            <a href="#reglages" class="hg-fb-btn">Personnaliser l'avatar <span aria-hidden="true">→</span></a>
+            <a href="#boutique" class="hg-fb-btn">Équiper un cosmétique</a>
+          </div>
+        </div>
+        <div class="card profile hg-fb-card">
+          <div class="ring-wrap">
+            <svg viewBox="0 0 64 64" aria-hidden="true"><circle class="ring-bg" cx="32" cy="32" r="27"/><circle class="ring-fg" id="xp-ring" cx="32" cy="32" r="27" pathLength="100"/></svg>
+            <div class="ring-center"><span class="p-avatar" id="p-avatar"></span></div>
+            <span class="lvl-pill">Niv. <b id="p-level">1</b></span>
+          </div>
+          <div class="profile-text">
+            <p class="eyebrow" id="p-class">Novice</p>
+            <p class="name" id="p-name">Joueur</p>
+            <p class="badge" id="p-badge" hidden></p>
+            <p class="sub"><b id="p-xp">0</b> XP · <b id="p-gold">0</b> Or · Vie <b id="p-hp">100</b>/<b id="p-maxhp">100</b></p>
+            <div class="progress" aria-label="Vie"><span id="hp-fill"></span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="cols">
+        <div class="col-main">
+          <p class="note" id="p-classdesc"></p>
+          <p class="note" id="p-streak"></p>
+          <h2 class="section">Radar des attributs</h2>
+          <div class="card radar-card"><div class="radar-wrap"><canvas id="radar" role="img" aria-label="Radar des statistiques"></canvas></div></div>
+        </div>
+        <div class="col-side">
+          <h2 class="section">Statistiques</h2>
+          <ul class="list stats" id="stats"></ul>
         </div>
       </div>
     </div>
 
-    <div class="cols">
-      <div class="col-main">
-        <p class="note" id="p-classdesc"></p>
-        <p class="note" id="p-streak"></p>
-
-        <h2 class="section">Profil</h2>
-        <div class="card radar-card"><div class="radar-wrap"><canvas id="radar" role="img" aria-label="Radar des statistiques"></canvas></div></div>
-      </div>
-
-      <div class="col-side">
-        <h2 class="section">Statistiques</h2>
-        <ul class="list stats" id="stats"></ul>
-
-        <h2 class="section">Boss</h2>
-        <ul class="list stats" id="boss-log"></ul>
-        <p class="note" id="boss-total"></p>
-
-        <h2 class="section" id="arena-section">Arène</h2>
-        <div class="card arena" id="arena"></div>
-      </div>
-    </div>
-
-    <h2 class="section act-title">Activité</h2>
-    <div class="bento kpis">
-      <div class="card tile"><p class="tile-k">XP · 30 jours</p><p class="tile-v" id="k-xp">0</p><p class="tile-s" id="k-xp-s"></p></div>
-      <div class="card tile"><p class="tile-k">Jours actifs</p><p class="tile-v" id="k-active">0/30</p><p class="tile-s" id="k-active-s"></p></div>
-      <div class="card tile"><p class="tile-k">Meilleur jour</p><p class="tile-v" id="k-best">–</p><p class="tile-s" id="k-best-s"></p></div>
-      <div class="card tile"><p class="tile-k">Moyenne</p><p class="tile-v" id="k-avg">0</p><p class="tile-s">XP par jour actif</p></div>
-    </div>
-    <div class="act-grid">
-      <div class="card chart-card">
-        <p class="tile-k">XP par jour · 30 jours</p>
-        <div class="chart-box"><canvas id="chart-xp" role="img" aria-label="Courbe d'XP sur 30 jours"></canvas></div>
-      </div>
-      <div class="card chart-card">
-        <p class="tile-k">XP par stat · 8 semaines</p>
-        <div class="chart-box"><canvas id="chart-week" role="img" aria-label="XP par stat et par semaine"></canvas></div>
-        <ul class="legend" id="week-legend"></ul>
-      </div>
-      <div class="card heat-card">
-        <p class="tile-k">Régularité · 12 semaines</p>
-        <div class="heat-wrap">
-          <div class="heat-days" aria-hidden="true"><span>L</span><span>M</span><span>M</span><span>J</span><span>V</span><span>S</span><span>D</span></div>
-          <div class="heat" id="heat" role="img" aria-label="Carte de régularité"></div>
+    <div id="hero-pane-arena" hidden>
+      <div class="cols">
+        <div class="col-main">
+          <h2 class="section" id="arena-section">Arène du jour</h2>
+          <div class="card arena" id="arena"></div>
         </div>
-        <div class="heat-legend" aria-hidden="true"><span>Moins</span><i class="hc" data-l="0"></i><i class="hc" data-l="1"></i><i class="hc" data-l="2"></i><i class="hc" data-l="3"></i><i class="hc" data-l="4"></i><span>Plus</span><span class="perfect-key">Journée parfaite</span></div>
+        <div class="col-side">
+          <h2 class="section">Historique des Boss</h2>
+          <ul class="list stats" id="boss-log"></ul>
+          <p class="note" id="boss-total"></p>
+        </div>
+      </div>
+    </div>
+
+    <div id="hero-pane-activity" hidden>
+      <h2 class="section act-title">Activité &amp; Régularité</h2>
+      <div class="bento kpis">
+        <div class="card tile"><p class="tile-k">XP · 30 jours</p><p class="tile-v" id="k-xp">0</p><p class="tile-s" id="k-xp-s"></p></div>
+        <div class="card tile"><p class="tile-k">Jours actifs</p><p class="tile-v" id="k-active">0/30</p><p class="tile-s" id="k-active-s"></p></div>
+        <div class="card tile"><p class="tile-k">Meilleur jour</p><p class="tile-v" id="k-best">–</p><p class="tile-s" id="k-best-s"></p></div>
+        <div class="card tile"><p class="tile-k">Moyenne</p><p class="tile-v" id="k-avg">0</p><p class="tile-s">XP par jour actif</p></div>
+      </div>
+      <div class="act-grid">
+        <div class="card chart-card">
+          <p class="tile-k">XP par jour · 30 jours</p>
+          <div class="chart-box"><canvas id="chart-xp" role="img" aria-label="Courbe d'XP sur 30 jours"></canvas></div>
+        </div>
+        <div class="card chart-card">
+          <p class="tile-k">XP par stat · 8 semaines</p>
+          <div class="chart-box"><canvas id="chart-week" role="img" aria-label="XP par stat et par semaine"></canvas></div>
+          <ul class="legend" id="week-legend"></ul>
+        </div>
+        <div class="card heat-card">
+          <p class="tile-k">Régularité · 12 semaines</p>
+          <div class="heat-wrap">
+            <div class="heat-days" aria-hidden="true"><span>L</span><span>M</span><span>M</span><span>J</span><span>V</span><span>S</span><span>D</span></div>
+            <div class="heat" id="heat" role="img" aria-label="Carte de régularité"></div>
+          </div>
+          <div class="heat-legend" aria-hidden="true"><span>Moins</span><i class="hc" data-l="0"></i><i class="hc" data-l="1"></i><i class="hc" data-l="2"></i><i class="hc" data-l="3"></i><i class="hc" data-l="4"></i><span>Plus</span><span class="perfect-key">Journée parfaite</span></div>
+        </div>
       </div>
     </div>
   </section>
@@ -338,6 +462,75 @@ try{d.dataset.device=(matchMedia("(hover: hover) and (pointer: fine)").matches&&
   <section class="screen" id="screen-reglages" hidden>
     <header class="large"><div><h1>Réglages</h1></div></header>
     <div class="narrow">
+      <h2 class="section">Compte &amp; Sync Cloud</h2>
+      <div class="card acct" id="acct-box">
+        <div id="acct-signed-out">
+          <div class="acct-head">
+            <span class="acct-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.8 3.4-6 7-6s6.2 2.2 7 6"/></svg></span>
+            <div><b>Mode local</b><small>Connecte un compte Google pour sauvegarder et synchroniser PC &amp; smartphone en temps réel.</small></div>
+            <span class="rar r-rare" id="acct-local-badge">Local</span>
+          </div>
+          <ul class="acct-list">
+            <li>Synchronisation temps réel entre PC et téléphone</li>
+            <li>Sauvegarde automatique sécurisée dans le cloud</li>
+            <li>Accès à l'essai gratuit Life RPG Pro (14 jours) &amp; Coach IA</li>
+          </ul>
+          <button class="primary" type="button" id="btn-google-signin">Se connecter avec Google</button>
+        </div>
+
+        <div id="acct-signed-in" hidden>
+          <div class="acct-head">
+            <span class="acct-avatar" id="acct-avatar"></span>
+            <div>
+              <b id="acct-name">Joueur</b>
+              <small id="acct-email"></small>
+            </div>
+            <span class="rar r-epic" id="acct-plan-badge">Aventurier</span>
+          </div>
+          <div class="acct-sync-row">
+            <span class="sync-pill" id="acct-sync-status">Synchronisé</span>
+            <button type="button" class="tour-back" id="btn-sync-now">Synchroniser</button>
+            <button type="button" class="tour-back" id="btn-open-pro">Life RPG Pro</button>
+            <button type="button" class="tour-back destructive" id="btn-signout">Déconnexion</button>
+          </div>
+        </div>
+      </div>
+      <p class="note" id="acct-note">Tes données locales restent toujours accessibles hors-ligne sur cet appareil.</p>
+
+      <div id="admin-pro-wrap" hidden>
+        <h2 class="section">Gestion Pass Pro (Gabon)</h2>
+        <div class="card acct admin-pro-card" id="admin-pro-box">
+          <div class="acct-head">
+            <span class="acct-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l4 4 4-6 4 6 4-4-2 10H6L4 8z"/></svg></span>
+            <div>
+              <b>Espace créateur</b>
+              <small>Génère des codes Pass Pro uniques après réception d'un paiement Airtel Money, Moov Money ou SingPay.</small>
+            </div>
+            <button type="button" class="tour-back" id="btn-admin-self-pro">Activer Pro</button>
+          </div>
+          <form class="admin-code-form" id="admin-code-form">
+            <div class="admin-code-row">
+              <select id="admin-code-duration" aria-label="Durée du Pass Pro">
+                <option value="30">1 mois (30 jours)</option>
+                <option value="90">3 mois (90 jours)</option>
+                <option value="365">1 an (365 jours)</option>
+                <option value="0">À vie (illimité)</option>
+              </select>
+              <input id="admin-code-label" type="text" maxlength="60" placeholder="Note client (ex. Airtel · Jean)" autocomplete="off" aria-label="Note client">
+              <button type="submit" class="primary">Générer un code</button>
+            </div>
+          </form>
+          <div class="admin-code-result" id="admin-code-result" hidden>
+            <div>
+              <small>Nouveau code Pass Pro (copie-le maintenant pour l'envoyer) :</small>
+              <b class="num" id="admin-gen-code"></b>
+            </div>
+            <button type="button" class="tour-back" id="btn-copy-gen-code">Copier</button>
+          </div>
+          <ul class="admin-code-list" id="admin-code-list"></ul>
+        </div>
+      </div>
+
       <h2 class="section">Profil</h2>
       <ul class="list"><li class="cell">
         <label for="in-name">Nom du héros</label>
@@ -383,7 +576,7 @@ try{d.dataset.device=(matchMedia("(hover: hover) and (pointer: fine)").matches&&
         <label><input type="radio" name="snd" value="off" checked><span>Désactivés</span></label>
         <label><input type="radio" name="snd" value="on"><span>Activés</span></label>
       </div>
-      <p class="note">Confettis, XP qui s'envole et cartes de célébration (niveau, boss, succès, talents). Les sons sont générés par l'appli, à faible volume, sans aucun fichier. Les effets en mouvement se coupent aussi tout seuls si ton appareil demande de réduire les animations.</p>
+      <p class="note">Confettis, XP qui s'envole et cartes de célébration (niveau, boss, succès, talents). Les sons sont générés par l'appli, à faible volume, sans aucun fichier.</p>
 
       <h2 class="section">Application</h2>
       <ul class="list">
@@ -392,25 +585,23 @@ try{d.dataset.device=(matchMedia("(hover: hover) and (pointer: fine)").matches&&
       </ul>
       <p class="note" id="pwa-note"></p>
 
+      <h2 class="section">Rappels quotidiens</h2>
+      <div class="seg" id="notify-seg" role="radiogroup" aria-label="Rappels quotidiens">
+        <label><input type="radio" name="notify" value="off" checked><span>Désactivés</span></label>
+        <label><input type="radio" name="notify" value="on"><span>Activés</span></label>
+      </div>
+      <ul class="list">
+        <li class="cell">
+          <label for="in-notify-time">Heure du rappel</label>
+          <input id="in-notify-time" type="time" class="inline time-input" value="19:00">
+        </li>
+        <li class="cell"><span>Statut</span><span id="notify-status" class="cell-val">Désactivés</span></li>
+        <li><button id="btn-notify-test" class="cell-btn" type="button">Tester la notification</button></li>
+      </ul>
+      <p class="note" id="notify-note">Reçois une notification locale via le Service Worker s'il te reste des quêtes à terminer dans la journée.</p>
+
       <h2 class="section">Aide</h2>
       <ul class="list"><li><button id="btn-tour" class="cell-btn" type="button">Revoir le tutoriel</button></li></ul>
-
-      <h2 class="section">Espace compte</h2>
-      <div class="card acct">
-        <div class="acct-head">
-          <span class="acct-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.8 3.4-6 7-6s6.2 2.2 7 6"/></svg></span>
-          <div><b>Mode local</b><small>Tes données sont sur cet appareil.</small></div>
-          <span class="rar r-rare">Bientôt</span>
-        </div>
-        <ul class="acct-list">
-          <li>Synchroniser tes appareils</li>
-          <li>Sauvegarde en ligne automatique</li>
-          <li>Ajouter des amis et s'affronter dans l'arène</li>
-          <li>Classements entre joueurs</li>
-        </ul>
-        <button class="primary" type="button" disabled>Créer un compte (bientôt)</button>
-      </div>
-      <p class="note">Le compte arrivera avec Supabase. En attendant, exporte ta sauvegarde pour changer d'appareil.</p>
 
       <h2 class="section">Données</h2>
       <ul class="list">
@@ -418,7 +609,7 @@ try{d.dataset.device=(matchMedia("(hover: hover) and (pointer: fine)").matches&&
         <li><label class="cell-btn">Importer une sauvegarde<input type="file" id="file-import" accept=".json" hidden></label></li>
         <li><button id="btn-reset" class="cell-btn destructive" type="button">Réinitialiser la progression</button></li>
       </ul>
-      <p class="note">Tes données restent sur cet appareil. Exporte-les pour changer de téléphone.</p>
+      <p class="note">Tu peux exporter tes données en JSON à tout moment.</p>
       <footer>Life RPG · Conçu par DexoTech</footer>
     </div>
   </section>
@@ -427,25 +618,53 @@ try{d.dataset.device=(matchMedia("(hover: hover) and (pointer: fine)").matches&&
 
 <div id="toast" role="status" aria-live="polite"></div>
 
-<!-- Rail d'icônes flottant sur PC / Barre inférieure verre sombre sur Mobile -->
+<!-- Hidebar contextuelle rétractable (PC uniquement) -->
+<aside class="hidebar" id="hidebar" aria-label="Tiroir contextuel">
+  <div class="hb-head">
+    <span class="hb-k" id="hb-k">Contexte</span>
+    <button type="button" class="hb-close" id="hb-close" title="Réduire le panneau (Ctrl+B)" aria-label="Réduire le panneau">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
+    </button>
+  </div>
+  <h2 class="hb-title" id="hb-title">Quêtes</h2>
+  <div class="hb-body" id="hb-body"></div>
+  <div class="hb-foot">
+    <div class="hb-plan" id="hb-plan-card">
+      <div class="hb-plan-top">
+        <span class="hb-plan-name" id="hb-plan-name">Aventurier</span>
+        <span class="hb-sync-dot" id="hb-sync-dot" title="Statut de synchronisation"></span>
+      </div>
+      <p class="hb-plan-sub" id="hb-plan-sub">Mode local · jusqu'à 7 quêtes</p>
+      <button type="button" class="hb-plan-btn" id="hb-plan-btn">Découvrir Life RPG Pro</button>
+    </div>
+  </div>
+</aside>
+
+<!-- Rail d'icônes flottant (PC) / Barre inférieure compacte (Mobile) -->
 <nav class="tabs" id="tabs" aria-label="Navigation">
-  <div class="brand" aria-hidden="true">
-    <span class="brand-mark"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="2.2"/><path d="M12 4.5a7.5 7.5 0 1 1-7.1 5" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/><path d="m8.6 12.4 2.4 2.4 4.4-4.8" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+  <div class="brand">
+    <button type="button" class="brand-mark" id="hidebar-toggle" title="Ouvrir/fermer le tiroir (Ctrl+B)" aria-label="Ouvrir ou fermer le tiroir">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="2.2"/><path d="M12 4.5a7.5 7.5 0 1 1-7.1 5" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/><path d="m8.6 12.4 2.4 2.4 4.4-4.8" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
   </div>
   <div class="tab-links" id="tab-links">
     <i class="tab-glass" aria-hidden="true"></i>
     <a href="#quetes" data-tab="quetes" title="Quêtes"><span class="tab-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.8 2.8L16 9.5"/></svg></span><span class="lbl"><b>Quêtes</b></span></a>
+    <a href="#boutique" data-tab="boutique" title="Boutique"><span class="tab-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 7h12l-1 13H7L6 7z"/><path d="M9 7V6a3 3 0 0 1 6 0v1"/></svg></span><span class="lbl"><b>Boutique</b></span></a>
     <a href="#perso" data-tab="perso" title="Héros"><span class="tab-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="10" r="3"/><path d="M6.2 18.2c1.3-2.2 3.3-3.2 5.8-3.2s4.5 1 5.8 3.2"/></svg></span><span class="lbl"><b>Héros</b></span></a>
     <a href="#talents" data-tab="talents" title="Talents"><span class="tab-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2.2"/><circle cx="6" cy="19" r="2.2"/><circle cx="18" cy="19" r="2.2"/><path d="M12 7.2V12M12 12l-5 5M12 12l5 5"/></svg></span><span class="lbl"><b>Talents</b></span></a>
     <a href="#succes" data-tab="succes" title="Succès"><span class="tab-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="5"/><path d="M8.5 13 7 21l5-3 5 3-1.5-8"/></svg></span><span class="lbl"><b>Succès</b></span></a>
     <a href="#reglages" data-tab="reglages" title="Réglages"><span class="tab-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></span><span class="lbl"><b>Réglages</b></span></a>
   </div>
+  <button type="button" class="rail-pro-btn" id="rail-pro-btn" title="Life RPG Pro" aria-label="Life RPG Pro">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l4 4 4-6 4 6 4-4-2 10H6L4 8z"/></svg>
+  </button>
   <a href="#perso" class="rail-avatar-link" id="rail-avatar" title="Mon héros" aria-label="Mon héros">
     <span class="hud-avatar" id="hud-avatar"></span>
   </a>
 </nav>
 
-<!-- Feuille de création / édition (feuille du bas sur mobile, fenêtre centrée sur PC) -->
+<!-- Feuille création / édition de quête -->
 <dialog id="dlg" class="sheet">
   <form id="q-form">
     <div class="sheet-drag">
@@ -459,7 +678,9 @@ try{d.dataset.device=(matchMedia("(hover: hover) and (pointer: fine)").matches&&
     <ul class="list">
       <li class="cell"><input id="f-title" class="inline wide" placeholder="Titre de la quête" maxlength="60" required autocomplete="off" aria-label="Titre"></li>
       <li class="cell"><label for="f-stat">Stat</label><select id="f-stat" class="inline"></select></li>
+      <li class="cell"><label for="f-rec">Rythme</label><select id="f-rec" class="inline"></select></li>
     </ul>
+    <div class="wd-picker" id="f-weekdays" hidden></div>
     <h3 class="section">Difficulté</h3>
     <div class="seg" id="f-diff" role="radiogroup" aria-label="Difficulté"></div>
     <p class="note" id="f-xp"></p>
@@ -467,14 +688,105 @@ try{d.dataset.device=(matchMedia("(hover: hover) and (pointer: fine)").matches&&
   </form>
 </dialog>
 
+<!-- Modale Coach IA -->
+<dialog id="dlg-ai" class="sheet modal-md">
+  <div class="sheet-bar">
+    <button type="button" id="ai-close" class="bar-btn">Fermer</button>
+    <h2>Coach IA · Life RPG</h2>
+    <span class="rar r-legendary">Pro</span>
+  </div>
+  <div class="ai-tabs" id="ai-mode-tabs" role="tablist">
+    <button type="button" role="tab" aria-selected="true" data-aimode="suggest_quests" class="active">Suggérer des quêtes</button>
+    <button type="button" role="tab" aria-selected="false" data-aimode="weekly_review">Bilan hebdo</button>
+  </div>
+  <div id="ai-pane-suggest">
+    <label class="ai-label" for="ai-goal">Ton objectif du moment (optionnel)</label>
+    <input id="ai-goal" class="ai-input" type="text" maxlength="180" placeholder="Ex. Retrouver mon énergie et lire chaque soir…">
+    <button type="button" class="primary ai-submit" id="ai-run-suggest">Générer 3 quêtes adaptées</button>
+  </div>
+  <div id="ai-pane-review" hidden>
+    <p class="note">Le Coach IA analyse ton niveau, tes 5 statistiques, ta série et le Boss actuel pour te donner un plan concret pour demain.</p>
+    <button type="button" class="primary ai-submit" id="ai-run-review">Analyser ma semaine</button>
+  </div>
+  <div class="ai-out" id="ai-output" hidden></div>
+</dialog>
+
+<!-- Modale Life RPG Pro -->
+<dialog id="dlg-pro" class="sheet modal-md">
+  <div class="sheet-bar">
+    <button type="button" id="pro-close" class="bar-btn">Fermer</button>
+    <h2>Life RPG Pro</h2>
+    <span class="rar r-legendary" id="pro-status-pill">Freemium</span>
+  </div>
+  <div class="pro-hero">
+    <p class="pro-lead">Passe à la vitesse supérieure sans perdre la simplicité de ton tableau de bord. <span class="pro-price-pill" id="pro-price-pill" hidden></span></p>
+    <div class="pro-compare">
+      <div class="pro-col">
+        <p class="eyebrow">Aventurier · Gratuit</p>
+        <ul>
+          <li>Jusqu'à 7 quêtes actives</li>
+          <li>Boutique d'Or &amp; récompenses</li>
+          <li>Sync Cloud Google (100% inclus)</li>
+          <li>Boss hebdo, Arène &amp; Talents</li>
+        </ul>
+      </div>
+      <div class="pro-col pro">
+        <p class="eyebrow">Life RPG Pro</p>
+        <ul>
+          <li>Quêtes illimitées</li>
+          <li>Coach IA Gemini (quêtes + bilan hebdo)</li>
+          <li>Tous les Packs de défis guidés</li>
+          <li>Cosmétiques Prestige &amp; Thème Nébuleuse</li>
+        </ul>
+      </div>
+    </div>
+    <p class="note" id="pro-trial-note"></p>
+    <div class="pro-actions">
+      <button type="button" class="primary" id="btn-start-trial">Activer l'essai gratuit 14 jours</button>
+      <a class="tour-back" id="btn-checkout-pro" href="#" target="_blank" rel="noopener noreferrer" hidden>Payer en ligne (Mobile Money / Carte)</a>
+    </div>
+    <div class="pro-momo-box" id="pro-momo-box">
+      <p class="eyebrow">Paiement Gabon · Mobile Money &amp; Pass Pro</p>
+      <p class="pro-momo-desc" id="pro-momo-desc">Sans carte bancaire : règle par Airtel Money, Moov Money ou lien local puis active ton Pass Pro ci-dessous.</p>
+      <div class="pro-momo-nums" id="pro-momo-nums" hidden></div>
+      <a class="tour-back pro-wa-btn" id="btn-pro-contact" href="#" target="_blank" rel="noopener noreferrer" hidden>Contacter sur WhatsApp pour un Pass Pro</a>
+    </div>
+    <form class="pro-code-form" id="pro-code-form">
+      <label class="ai-label" for="pro-code-input">Activer un code Pass Pro</label>
+      <div class="pro-code-row">
+        <input id="pro-code-input" class="ai-input" type="text" maxlength="40" placeholder="Ex. LRPG-XXXXX-XXXXX" autocomplete="off" spellcheck="false">
+        <button type="submit" class="tour-back" id="btn-redeem-pro">Activer</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<!-- Modale Fusion Cloud / Local -->
+<dialog id="dlg-merge" class="sheet modal-md">
+  <div class="sheet-bar">
+    <span></span>
+    <h2>Progression trouvée</h2>
+    <span class="rar r-rare">Cloud</span>
+  </div>
+  <p class="note">Tu as déjà une progression sur cet appareil et une sauvegarde sur ton compte Google. Que veux-tu faire ?</p>
+  <div class="merge-cards" id="merge-cards"></div>
+  <div class="merge-actions">
+    <button type="button" class="primary" id="merge-both">Fusionner les deux (recommandé)</button>
+    <button type="button" class="tour-back" id="merge-cloud">Charger mon compte cloud</button>
+    <button type="button" class="tour-back" id="merge-local">Envoyer ma partie locale</button>
+  </div>
+</dialog>
+
 <script src="chart.min.js"></script>
-<script src="data.js"></script>
-<script src="engine.js"></script>
-<script src="fx.js"></script>
-<script src="tour.js?v=4"></script>
-<script src="avatar.js"></script>
-<script src="arena.js"></script>
-<script src="ui.js?v=3"></script>
-<script src="pwa.js"></script>
+<script src="data.js?v=9"></script>
+<script src="engine.js?v=9"></script>
+<script src="fx.js?v=9"></script>
+<script src="tour.js?v=9"></script>
+<script src="avatar.js?v=9"></script>
+<script src="arena.js?v=9"></script>
+<script src="notifications.js?v=9"></script>
+<script src="ui.js?v=9"></script>
+<script type="module" src="cloud.js?v=9"></script>
+<script src="pwa.js?v=9"></script>
 </body>
 </html>

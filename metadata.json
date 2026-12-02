@@ -1,5 +1,8 @@
 {
   "name": "Life RPG",
   "description": "Transforme tes habitudes en aventure : quêtes, niveaux, boss, talents et succès.",
-  "requestFramePermissions": []
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

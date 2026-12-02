@@ -1,10 +1,11 @@
-// engine.js — état, sauvegarde locale, export/import
+// engine.js — état, sauvegarde locale, économie d'or, récurrences, boutique, arène
 window.RPG = window.RPG || {};
 
 RPG.state = null;
 RPG._listeners = [];
+RPG._cloudHook = null;
 
-RPG.now = function () { return new Date(); };   // remplaçable pour les tests
+RPG.now = function () { return new Date(); };
 
 RPG.dayKey = function (d) {
   const p = n => String(n).padStart(2, "0");
@@ -13,16 +14,32 @@ RPG.dayKey = function (d) {
 
 RPG.todayKey = function () { return RPG.dayKey(RPG.now()); };
 
-// "2026-11-05" + n jours -> "2026-11-06" (jours calendaires locaux)
 RPG.addDays = function (key, n) {
   const a = key.split("-").map(Number);
   return RPG.dayKey(new Date(a[0], a[1] - 1, a[2] + n, 12));
 };
 
+RPG.cosmeticById = function (id) {
+  return (RPG.COSMETICS || []).find(c => c.id === id) || null;
+};
+
+RPG.cleanDaysOfWeek = function (arr) {
+  if (!Array.isArray(arr)) return [];
+  const seen = {};
+  const out = [];
+  arr.forEach(x => {
+    const n = Math.floor(Number(x));
+    if (isFinite(n) && n >= 0 && n <= 6 && !seen[n]) {
+      seen[n] = true;
+      out.push(n);
+    }
+  });
+  return out.sort((a, b) => a - b);
+};
+
 // Complète une sauvegarde ancienne avec les champs manquants
 RPG.migrate = function (data) {
   data = data && typeof data === "object" ? data : {};
-  // nombre >= min ; si la valeur est invalide on prend `def` (ou min)
   const num = (v, min, def) => { v = Number(v); return isFinite(v) ? Math.max(min, v) : (def === undefined ? min : def); };
   const dayRe = /^\d{4}-\d{2}-\d{2}$/;
   const base = RPG.newState();
@@ -35,11 +52,29 @@ RPG.migrate = function (data) {
   p.xp = Math.floor(num(p.xp, 0));
   p.maxHp = Math.floor(num(p.maxHp, 1, 100));
   p.hp = Math.min(p.maxHp, Math.floor(num(p.hp, 0, p.maxHp)));
+  p.gold = Math.floor(num(p.gold, 0));
   p.bestStreak = Math.floor(num(p.bestStreak, 0));
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(p.lastCheckedDay))) p.lastCheckedDay = base.player.lastCheckedDay;
+  if (!dayRe.test(String(p.lastCheckedDay))) p.lastCheckedDay = base.player.lastCheckedDay;
   p.level = RPG.levelInfo(p.xp).level;
 
-  // stats : on repart des 5 stats connues, valeurs nettoyées
+  // cosmétiques & thèmes studio
+  const cos = (data.player && data.player.cosmetics) || {};
+  const unlockedRaw = Array.isArray(data.player && data.player.unlockedCosmetics) ? data.player.unlockedCosmetics : [];
+  const unlockedSet = {};
+  p.unlockedCosmetics = [];
+  unlockedRaw.forEach(cid => {
+    if (typeof cid === "string" && RPG.cosmeticById(cid) && !unlockedSet[cid]) {
+      unlockedSet[cid] = true;
+      p.unlockedCosmetics.push(cid);
+    }
+  });
+  p.cosmetics = {
+    frame: unlockedSet[cos.frame] ? cos.frame : "default",
+    acc: unlockedSet[cos.acc] ? cos.acc : "none",
+    themeSkin: unlockedSet[cos.themeSkin] ? cos.themeSkin : "studio"
+  };
+
+  // stats
   out.stats = {};
   RPG.STATS.forEach(d => {
     const src = data.stats && data.stats[d.id];
@@ -47,9 +82,10 @@ RPG.migrate = function (data) {
     out.stats[d.id] = { xp: xp, level: RPG.levelInfo(xp, RPG.xpToNextStat).level };
   });
   out.version = RPG.VERSION;
-  RPG.syncMaxHp(out);                                   // PV max = base + talents (jamais lus dans la sauvegarde)
+  RPG.syncMaxHp(out);
 
-  // quêtes : on écarte celles qui sont invalides au lieu de planter l'écran
+  // quêtes
+  const validRecs = ["daily", "weekdays", "custom", "once"];
   out.quests = (Array.isArray(data.quests) ? data.quests : []).filter(q =>
     q && typeof q.title === "string" && q.title.trim() &&
     RPG.STATS.some(s => s.id === q.stat) && RPG.diffOf(q.difficulty)
@@ -59,21 +95,46 @@ RPG.migrate = function (data) {
       Object.keys(q.done).forEach(day => {
         const r = q.done[day];
         if (r && RPG.STATS.some(s => s.id === r.stat)) {
-          done[day] = { xp: Math.floor(num(r.xp, 0)), stat: r.stat, heal: Math.floor(num(r.heal, 0)), bossDmg: Math.floor(num(r.bossDmg, 0)) };
+          const rec = { xp: Math.floor(num(r.xp, 0)), stat: r.stat, heal: Math.floor(num(r.heal, 0)), bossDmg: Math.floor(num(r.bossDmg, 0)) };
+          if (r.gold !== undefined) rec.gold = Math.floor(num(r.gold, 0));
+          done[day] = rec;
         }
       });
     }
+    const recMode = validRecs.indexOf(q.recurrence) >= 0 ? q.recurrence : "daily";
     return {
       id: String(q.id || RPG.newId()),
       title: q.title.trim().slice(0, 60),
       stat: q.stat,
       difficulty: q.difficulty,
+      recurrence: recMode,
+      daysOfWeek: recMode === "custom" ? RPG.cleanDaysOfWeek(q.daysOfWeek) : [],
+      archived: !!q.archived,
       createdAt: q.createdAt || RPG.now().toISOString(),
       done: done
     };
   });
 
-  // journal des jours : quêtes faites, XP, journée parfaite, XP par stat (reconstruit pour les anciennes sauvegardes)
+  // récompenses de la boutique personnalisée
+  const seenRewards = {};
+  out.shopRewards = (Array.isArray(data.shopRewards) ? data.shopRewards : []).filter(r =>
+    r && typeof r.title === "string" && r.title.trim()
+  ).map(r => {
+    const id = String(r.id || RPG.newId("r"));
+    if (seenRewards[id]) return null;
+    seenRewards[id] = true;
+    return {
+      id: id,
+      title: r.title.trim().slice(0, 60),
+      note: String(r.note || "").trim().slice(0, 120),
+      cost: Math.min(10000, Math.max(5, Math.floor(num(r.cost, 5, 40)))),
+      icon: typeof r.icon === "string" && r.icon.length <= 24 ? r.icon : "star",
+      redeemedCount: Math.min(9999, Math.floor(num(r.redeemedCount, 0))),
+      lastRedeemedAt: typeof r.lastRedeemedAt === "string" ? r.lastRedeemedAt.slice(0, 40) : null
+    };
+  }).filter(Boolean);
+
+  // journal des jours
   out.days = {};
   const cleanStats = o => {
     const r = {};
@@ -91,12 +152,12 @@ RPG.migrate = function (data) {
       const done = Math.floor(num(dd && dd.done, 0));
       if (done > 0) {
         const hasStats = dd.stats && typeof dd.stats === "object";
-        out.days[day] = { done: done, xp: Math.floor(num(dd.xp, 0)), perfect: !!dd.perfect, stats: hasStats ? cleanStats(dd.stats) : questStats(day) };
+        const entry = { done: done, xp: Math.floor(num(dd.xp, 0)), perfect: !!dd.perfect, stats: hasStats ? cleanStats(dd.stats) : questStats(day) };
+        if (dd.perfectGold) entry.perfectGold = Math.floor(num(dd.perfectGold, 0));
+        out.days[day] = entry;
       }
     });
   }
-  // Jours absents du journal mais présents dans l'historique des quêtes (ancienne sauvegarde, journal vide
-  // ou incomplet) : on les reconstruit. Un jour déjà noté dans le journal n'est jamais modifié.
   const rebuilt = {};
   out.quests.forEach(q => {
     Object.keys(q.done).forEach(day => {
@@ -128,7 +189,7 @@ RPG.migrate = function (data) {
   });
   out.player.badge = seen[out.player.badge] ? out.player.badge : null;
 
-  // mini-personnage et arène
+  // mini-personnage (structure conservée à l'identique) et arène
   const av = (data.player && data.player.avatar) || {};
   const pick = (v, max, d0) => { v = Math.floor(Number(v)); return isFinite(v) && v >= 0 && v <= max ? v : d0; };
   out.player.avatar = { skin: pick(av.skin, 5, 2), hair: pick(av.hair, 4, 0), color: pick(av.color, 5, 1) };
@@ -143,7 +204,6 @@ RPG.migrate = function (data) {
     won: !!l.won, xp: Math.floor(num(l.xp, 0))
   }));
 
-  // tutoriel : une sauvegarde qui contient déjà de l'activité est considérée comme « déjà initiée »
   const hasData = out.quests.length > 0 || out.player.xp > 0 || Object.keys(out.days).length > 0;
   out.flags = { onboarded: data.flags && typeof data.flags.onboarded === "boolean" ? data.flags.onboarded : hasData };
   out.boss = null;
@@ -156,6 +216,7 @@ RPG.migrate = function (data) {
       rewardXP: Math.floor(num(bs.rewardXP, 0)), rewardHeal: Math.floor(num(bs.rewardHeal, 0)),
       trophyId: /^trophy-\d+$/.test(String(bs.trophyId)) ? bs.trophyId : null
     };
+    if (bs.rewardGold !== undefined) out.boss.rewardGold = Math.floor(num(bs.rewardGold, 0));
     if (out.boss.defeated) out.boss.hp = 0;
   }
   out.bossLog = (Array.isArray(data.bossLog) ? data.bossLog : []).filter(x =>
@@ -171,12 +232,10 @@ RPG.load = function () {
     raw = localStorage.getItem(RPG.SAVE_KEY);
     if (!raw) return RPG.newState();
     const data = JSON.parse(raw);
-    // écrite par une version plus récente de l'appli : on en garde une copie intacte avant de la relire
     if (RPG.isNewerSave(data)) { try { localStorage.setItem(RPG.SAVE_KEY + ".newer", raw); } catch (e2) {} }
     return RPG.migrate(data);
   } catch (e) {
     console.warn("Sauvegarde illisible, nouvelle partie.", e);
-    // on garde une copie de l'ancienne sauvegarde avant qu'elle soit écrasée
     try { if (raw) localStorage.setItem(RPG.SAVE_KEY + ".corrupt", raw); } catch (e2) {}
     return RPG.newState();
   }
@@ -195,13 +254,22 @@ RPG.save = function () {
   }
 };
 
-// S'abonner aux changements d'état (l'interface s'y branche)
 RPG.onChange = function (fn) { RPG._listeners.push(fn); };
+RPG.setCloudHook = function (fn) { RPG._cloudHook = typeof fn === "function" ? fn : null; };
 
-// À appeler après chaque modification de RPG.state
-RPG.commit = function () {
+RPG.commit = function (opts) {
   RPG.save();
   RPG._listeners.forEach(fn => fn(RPG.state));
+  if ((!opts || !opts.skipCloud) && RPG._cloudHook) {
+    try { RPG._cloudHook(RPG.state, opts || {}); } catch (e) { console.warn("Sync cloud différée :", e); }
+  }
+};
+
+RPG.applyCloudSnapshot = function (cloudData) {
+  if (!cloudData || typeof cloudData !== "object") return;
+  RPG.state = RPG.migrate(cloudData);
+  RPG.lastReport = RPG.processDays();
+  RPG.commit({ skipCloud: true });
 };
 
 RPG.exportJSON = function () {
@@ -213,13 +281,10 @@ RPG.exportJSON = function () {
   URL.revokeObjectURL(a.href);
 };
 
-// Une sauvegarde écrite par une version de l'appli plus récente que celle-ci
 RPG.isNewerSave = function (data) {
   return !!data && typeof data === "object" && Number(data.version) > RPG.VERSION;
 };
 
-// Remplace la partie en cours par le contenu d'un fichier exporté.
-// En cas de refus (erreur levée), la partie en cours n'est pas touchée.
 RPG.importJSON = function (text) {
   if (typeof text !== "string" || text.length > RPG.MAX_IMPORT_BYTES) {
     throw new Error("fichier trop volumineux (" + Math.round(RPG.MAX_IMPORT_BYTES / 1048576) + " Mo maximum).");
@@ -242,32 +307,26 @@ RPG.importJSON = function (text) {
     RPG.lastReport = previousReport;
     throw new Error("Fichier invalide");
   }
-  RPG.commit();
+  RPG.commit({ fullSync: true });
 };
 
 RPG.reset = function () {
-  const flags = RPG.state.flags;           // on ne remontre pas le tutoriel après une réinitialisation
+  const flags = RPG.state.flags;
   RPG.state = RPG.newState();
   RPG.state.flags = { onboarded: flags ? flags.onboarded : false };
-  RPG.commit();
+  RPG.commit({ fullSync: true });
 };
 
-// ---- Jour 2 : courbe d'XP et niveaux ----
-// XP nécessaire pour passer du niveau N au niveau N+1
-// XP pour passer du niveau N au suivant. Niveaux 1 à 8 : +25 % par niveau (100, 125, 156...477).
-// Ensuite : +40 XP par niveau (au lieu de +25 % qui explosait vers le niveau 13).
+// ---- Courbe d'XP et niveaux ----
 RPG.xpToNext = function (level) {
   return level <= 8 ? Math.round(100 * Math.pow(1.25, level - 1)) : 477 + 40 * (level - 8);
 };
-// Même idée pour les stats : 50, 65, 85, 110, 143, puis +22 par niveau.
 RPG.xpToNextStat = function (level) {
   return level <= 5 ? Math.round(50 * Math.pow(1.3, level - 1)) : 143 + 22 * (level - 5);
 };
-// XP totale nécessaire pour atteindre un niveau (utile pour les tests et l'affichage)
 RPG.xpForLevel = function (level) { let n = 0; for (let l = 1; l < level; l++) n += RPG.xpToNext(l); return n; };
 RPG.xpForStatLevel = function (level) { let n = 0; for (let l = 1; l < level; l++) n += RPG.xpToNextStat(l); return n; };
 
-// À partir de l'XP totale : niveau, XP dans le niveau, XP requise, pourcentage
 RPG.levelInfo = function (totalXp, curve) {
   curve = curve || RPG.xpToNext;
   let level = 1;
@@ -281,12 +340,11 @@ RPG.levelInfo = function (totalXp, curve) {
   return { level: level, into: left, need: need, pct: left / need };
 };
 
-// ---- Jour 3 : classes ----
+// ---- Classes ----
 RPG.classOf = function (s) {
   return RPG.CLASSES.find(c => c.id === s.player.classId) || null;
 };
 
-// Recalcule la classe d'après la stat dominante (avec une marge pour éviter les va-et-vient)
 RPG.updateClass = function (s) {
   let topId = null, topXp = 0;
   RPG.STATS.forEach(d => {
@@ -295,11 +353,10 @@ RPG.updateClass = function (s) {
   });
   if (!topId || s.player.xp < RPG.CLASS_MIN_XP) { s.player.classId = null; return; }
   const cur = RPG.classOf(s);
-  if (cur && s.stats[cur.stat].xp * RPG.CLASS_SWITCH >= topXp) return;   // on garde la classe
+  if (cur && s.stats[cur.stat].xp * RPG.CLASS_SWITCH >= topXp) return;
   s.player.classId = RPG.CLASSES.find(c => c.stat === topId).id;
 };
 
-// Multiplicateur d'XP pour une stat (séries au jour 6, talents au jour 9)
 RPG.xpMultiplier = function (statId) {
   let m = 1;
   const c = RPG.classOf(RPG.state);
@@ -311,7 +368,6 @@ RPG.xpMultiplier = function (statId) {
   return m;
 };
 
-// Donne de l'XP au joueur et à une stat. Retourne un résumé pour l'interface.
 RPG.applyXP = function (statId, baseXp, extraMult) {
   const s = RPG.state;
   const st = s.stats[statId];
@@ -330,8 +386,8 @@ RPG.applyXP = function (statId, baseXp, extraMult) {
   const afterS = RPG.levelInfo(st.xp, RPG.xpToNextStat).level;
   s.player.level = afterP;
   st.level = afterS;
-  RPG.syncMaxHp(s);                                      // un talent de Vitalité peut changer les PV max
-  if (afterP > beforeP) s.player.hp = s.player.maxHp;   // level up = vie pleine
+  RPG.syncMaxHp(s);
+  if (afterP > beforeP) s.player.hp = s.player.maxHp;
   RPG.updateClass(s);
 
   return {
@@ -343,16 +399,13 @@ RPG.applyXP = function (statId, baseXp, extraMult) {
   };
 };
 
-// Donne de l'XP et sauvegarde (utilisé par les outils de test)
 RPG.gainXP = function (statId, baseXp, noCommit) {
   const r = RPG.applyXP(statId, baseXp);
   if (!noCommit) RPG.commit();
   return r;
 };
 
-// Retire de l'XP (annulation d'une quête). Les niveaux sont recalculés depuis l'XP.
-// ---- Jour 4 : données du radar ----
-// valeur = niveau - 1 + progression dans le niveau (la forme grandit en continu)
+// ---- Données du radar ----
 RPG.radarData = function (s) {
   const labels = [], values = [], levels = [];
   RPG.STATS.forEach(d => {
@@ -365,24 +418,67 @@ RPG.radarData = function (s) {
   return { labels: labels, values: values, levels: levels, max: Math.max(3, Math.ceil(top) + 1) };
 };
 
-// ---- Jour 5 : quêtes ----
+// ---- Quêtes & Récurrences ----
 RPG.diffOf = function (id) { return RPG.DIFFICULTIES.find(d => d.id === id); };
-RPG.newId = function () { return "q" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); };
+RPG.newId = function (prefix) { return (prefix || "q") + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); };
 RPG.findQuest = function (id) { return RPG.state.quests.find(q => q.id === id); };
 
-// Valide les champs d'une quête (lève une erreur si invalide)
+RPG.isQuestScheduledFor = function (q, dayKey) {
+  if (!q || q.archived) return false;
+  const rec = q.recurrence || "daily";
+  if (rec === "daily") return true;
+  if (rec === "weekdays") return RPG.dayOfWeek(dayKey) < 5;
+  if (rec === "custom") {
+    const days = RPG.cleanDaysOfWeek(q.daysOfWeek);
+    return days.indexOf(RPG.dayOfWeek(dayKey)) !== -1;
+  }
+  if (rec === "once") {
+    if (RPG.isDone(q, dayKey)) return true;
+    return Object.keys(q.done || {}).length === 0;
+  }
+  return true;
+};
+
+RPG.recurrenceLabel = function (q) {
+  const rec = (q && q.recurrence) || "daily";
+  if (rec === "weekdays") return "Lun–Ven";
+  if (rec === "once") return "Ponctuelle";
+  if (rec === "custom") {
+    const days = RPG.cleanDaysOfWeek(q.daysOfWeek);
+    return days.length ? days.map(i => RPG.WEEK_DAYS[i]).join(", ") : "Jours précis";
+  }
+  return "Quotidienne";
+};
+
+RPG.activeQuestCount = function (s) {
+  s = s || RPG.state;
+  return (s.quests || []).filter(q => !q.archived).length;
+};
+
 RPG.cleanQuest = function (f) {
   const title = String(f.title || "").trim().slice(0, 60);
   if (!title) throw new Error("Le titre est obligatoire");
   if (!RPG.STATS.some(s => s.id === f.stat)) throw new Error("Stat invalide");
   if (!RPG.diffOf(f.difficulty)) throw new Error("Difficulté invalide");
-  return { title: title, stat: f.stat, difficulty: f.difficulty };
+  const validRecs = ["daily", "weekdays", "custom", "once"];
+  const recurrence = validRecs.indexOf(f.recurrence) >= 0 ? f.recurrence : "daily";
+  const daysOfWeek = recurrence === "custom" ? RPG.cleanDaysOfWeek(f.daysOfWeek) : [];
+  if (recurrence === "custom" && daysOfWeek.length === 0) {
+    throw new Error("Choisis au moins un jour pour cette quête.");
+  }
+  return { title: title, stat: f.stat, difficulty: f.difficulty, recurrence: recurrence, daysOfWeek: daysOfWeek };
 };
 
-RPG.addQuest = function (f) {
-  const q = Object.assign({ id: RPG.newId(), createdAt: RPG.now().toISOString(), done: {} }, RPG.cleanQuest(f));
+RPG.addQuest = function (f, opts) {
+  if (opts && opts.enforceFreeLimit && !opts.isPro && RPG.activeQuestCount() >= RPG.FREE_QUEST_LIMIT) {
+    const err = new Error("Limite gratuite de " + RPG.FREE_QUEST_LIMIT + " quêtes atteinte. Passe à Life RPG Pro pour créer sans limite.");
+    err.code = "FREE_LIMIT_QUESTS";
+    throw err;
+  }
+  const clean = RPG.cleanQuest(f);
+  const q = Object.assign({ id: RPG.newId("q"), archived: false, createdAt: RPG.now().toISOString(), done: {} }, clean);
   RPG.state.quests.push(q);
-  RPG.commit();
+  RPG.commit({ changedQuestId: q.id });
   return q;
 };
 
@@ -390,70 +486,112 @@ RPG.updateQuest = function (id, f) {
   const q = RPG.findQuest(id);
   if (!q) throw new Error("Quête introuvable");
   Object.assign(q, RPG.cleanQuest(f));
-  RPG.commit();
+  RPG.commit({ changedQuestId: q.id });
   return q;
 };
 
 RPG.deleteQuest = function (id) {
   RPG.state.quests = RPG.state.quests.filter(q => q.id !== id);
-  RPG.commit();
+  RPG.commit({ deletedQuestId: id });
 };
 
 RPG.addPresetQuests = function () {
   const have = RPG.state.quests.map(q => q.title);
   RPG.PRESET_QUESTS.forEach(p => {
     if (have.indexOf(p.title) === -1) {
-      RPG.state.quests.push(Object.assign({ id: RPG.newId(), createdAt: RPG.now().toISOString(), done: {} }, p));
+      RPG.state.quests.push(Object.assign({
+        id: RPG.newId("q"), daysOfWeek: [], archived: false, createdAt: RPG.now().toISOString(), done: {}
+      }, p));
     }
   });
-  RPG.commit();
+  RPG.commit({ fullSync: true });
+};
+
+RPG.addChallengePack = function (packId, isPro) {
+  const pack = (RPG.CHALLENGE_PACKS || []).find(p => p.id === packId);
+  if (!pack) throw new Error("Pack introuvable.");
+  if (pack.proOnly && !isPro) {
+    const err = new Error("Ce défi guidé fait partie de Life RPG Pro.");
+    err.code = "PRO_REQUIRED";
+    throw err;
+  }
+  const have = RPG.state.quests.map(q => q.title);
+  let added = 0;
+  pack.quests.forEach(p => {
+    if (have.indexOf(p.title) !== -1) return;
+    if (!isPro && RPG.activeQuestCount() >= RPG.FREE_QUEST_LIMIT) {
+      const err = new Error("Limite gratuite de " + RPG.FREE_QUEST_LIMIT + " quêtes atteinte.");
+      err.code = "FREE_LIMIT_QUESTS";
+      throw err;
+    }
+    RPG.state.quests.push(Object.assign({
+      id: RPG.newId("q"), daysOfWeek: [], archived: false, createdAt: RPG.now().toISOString(), done: {}
+    }, p));
+    added++;
+  });
+  if (added > 0) RPG.commit({ fullSync: true });
+  return { pack: pack, added: added };
 };
 
 RPG.isDone = function (q, day) {
   return Object.prototype.hasOwnProperty.call(q.done, day || RPG.todayKey());
 };
 
-// XP que rapporterait la quête maintenant (avec bonus de classe)
 RPG.xpPreview = function (q) {
   return Math.round(RPG.diffOf(q.difficulty).xp * RPG.xpMultiplier(q.stat) * (1 + (RPG.talentFx().diffBonus[q.difficulty] || 0)));
 };
 
-// Termine une quête pour aujourd'hui (une seule fois par jour). Retourne le résumé d'XP ou null.
+RPG.goldPreview = function (q) {
+  return (RPG.GOLD_REWARDS && RPG.GOLD_REWARDS[q.difficulty]) || 10;
+};
+
+// Termine une quête pour aujourd'hui. Retourne le résumé ou null.
 RPG.completeQuest = function (id) {
   const q = RPG.findQuest(id);
   if (!q) throw new Error("Quête introuvable");
   const day = RPG.todayKey();
   if (RPG.isDone(q, day)) return null;
   const p = RPG.state.player;
-  const hp0 = p.hp;                                       // PV avant la quête
+  const hp0 = p.hp;
   const fxq = RPG.talentFx();
   const r = RPG.applyXP(q.stat, RPG.diffOf(q.difficulty).xp, 1 + (fxq.diffBonus[q.difficulty] || 0));
   p.hp = Math.min(p.maxHp, p.hp + RPG.HEAL_PER_QUEST + fxq.heal);
-  const healed = p.hp - hp0;                              // inclut le soin d'un éventuel level up
-  q.done[day] = { xp: r.amount, stat: q.stat, heal: healed };   // de quoi tout annuler proprement
+  const healed = p.hp - hp0;
+  const goldEarned = RPG.goldPreview(q);
+  p.gold = (p.gold || 0) + goldEarned;
+  r.gold = goldEarned;
+  r.perfectGold = 0;
+
+  q.done[day] = { xp: r.amount, stat: q.stat, heal: healed, gold: goldEarned };
   const dd = RPG.state.days[day] || (RPG.state.days[day] = { done: 0, xp: 0 });
   dd.done += 1;
   dd.xp += r.amount;
   dd.stats = dd.stats || {};
   dd.stats[q.stat] = (dd.stats[q.stat] || 0) + r.amount;
   const prog = RPG.todayProgress();
-  dd.perfect = prog.total > 0 && prog.done === prog.total;   // toutes les quêtes du jour faites
+  dd.perfect = prog.total > 0 && prog.done === prog.total;
+  if (dd.perfect && !dd.perfectGold) {
+    dd.perfectGold = RPG.PERFECT_DAY_GOLD;
+    p.gold += RPG.PERFECT_DAY_GOLD;
+    r.perfectGold = RPG.PERFECT_DAY_GOLD;
+  }
   p.bestStreak = Math.max(p.bestStreak || 0, RPG.streak());
   r.heal = healed;
 
-  // dégâts au boss de la semaine = XP gagnée (limités à ses PV restants)
   r.boss = null;
   const boss = RPG.state.boss;
   if (boss && !boss.defeated && boss.weekKey === RPG.mondayOf(day)) {
     const dmg = Math.min(boss.hp, Math.round(r.amount * (1 + fxq.bossDmg)));
     boss.hp -= dmg;
     q.done[day].bossDmg = dmg;
-    r.boss = { dmg: dmg, defeated: false, reward: 0 };
+    r.boss = { dmg: dmg, defeated: false, reward: 0, gold: 0 };
     if (boss.hp <= 0) {
       const lvlBefore = RPG.levelInfo(p.xp).level;
       boss.defeated = true;
       boss.rewardXP = RPG.bossReward(boss);
+      boss.rewardGold = Math.max(10, Math.round(boss.maxHp * RPG.BOSS_GOLD_RATIO));
       p.xp += boss.rewardXP;
+      p.gold += boss.rewardGold;
       const lvl = RPG.levelInfo(p.xp).level;
       p.level = lvl;
       const hb = p.hp;
@@ -461,17 +599,17 @@ RPG.completeQuest = function (id) {
       boss.rewardHeal = p.hp - hb;
       r.boss.defeated = true;
       r.boss.reward = boss.rewardXP;
+      r.boss.gold = boss.rewardGold;
       const bi = RPG.BOSSES.findIndex(b => b.name === boss.name);
       if (bi >= 0) { boss.trophyId = "trophy-" + bi; RPG.addLoot(boss.trophyId); r.boss.loot = RPG.itemDef(boss.trophyId); }
       if (lvl > lvlBefore) { r.playerUp += lvl - lvlBefore; r.playerLevel = lvl; }
     }
   }
   r.achievements = RPG.checkAchievements();
-  RPG.commit();
+  RPG.commit({ changedQuestId: q.id });
   return r;
 };
 
-// Retire l'XP accordée (jamais en dessous de 0)
 RPG.revokeXP = function (statId, amount) {
   const s = RPG.state, st = s.stats[statId];
   s.player.xp = Math.max(0, s.player.xp - amount);
@@ -482,19 +620,26 @@ RPG.revokeXP = function (statId, amount) {
   RPG.updateClass(s);
 };
 
-// Annule la quête d'aujourd'hui. Retourne l'XP retirée, ou 0.
+// Annule la quête d'aujourd'hui
 RPG.undoQuest = function (id) {
   const q = RPG.findQuest(id);
   if (!q) throw new Error("Quête introuvable");
   const day = RPG.todayKey();
   const rec = q.done[day];
   if (!rec) return 0;
+  const pl = RPG.state.player;
   RPG.revokeXP(rec.stat, rec.xp);
-  RPG.state.player.hp = Math.max(0, RPG.state.player.hp - (rec.heal || 0));
+  pl.hp = Math.max(0, pl.hp - (rec.heal || 0));
+  pl.gold = Math.max(0, (pl.gold || 0) - (rec.gold || 0));
+
   const dd = RPG.state.days[day];
   if (dd) {
     dd.done -= 1;
     dd.perfect = false;
+    if (dd.perfectGold) {
+      pl.gold = Math.max(0, pl.gold - dd.perfectGold);
+      delete dd.perfectGold;
+    }
     dd.xp -= rec.xp;
     if (dd.stats && dd.stats[rec.stat]) {
       dd.stats[rec.stat] -= rec.xp;
@@ -503,12 +648,16 @@ RPG.undoQuest = function (id) {
     if (dd.done <= 0) delete RPG.state.days[day];
   }
   if (rec.bossDmg) {
-    const boss = RPG.state.boss, pl = RPG.state.player;
+    const boss = RPG.state.boss;
     if (boss && boss.weekKey === RPG.mondayOf(day)) {
-      if (boss.defeated) {                                // le boss ressuscite : on retire la récompense
+      if (boss.defeated) {
         pl.xp = Math.max(0, pl.xp - boss.rewardXP);
         pl.level = RPG.levelInfo(pl.xp).level;
         pl.hp = Math.max(0, pl.hp - boss.rewardHeal);
+        if (boss.rewardGold) {
+          pl.gold = Math.max(0, pl.gold - boss.rewardGold);
+          delete boss.rewardGold;
+        }
         boss.defeated = false; boss.rewardXP = 0; boss.rewardHeal = 0;
         if (boss.trophyId) { RPG.removeLoot(boss.trophyId); boss.trophyId = null; }
       }
@@ -516,45 +665,107 @@ RPG.undoQuest = function (id) {
     }
   }
   delete q.done[day];
-  RPG.commit();
+  RPG.commit({ changedQuestId: q.id });
   return rec.xp;
 };
 
 RPG.todayProgress = function () {
   const day = RPG.todayKey();
-  const total = RPG.state.quests.length;
-  const done = RPG.state.quests.filter(q => RPG.isDone(q, day)).length;
+  const active = RPG.state.quests.filter(q => RPG.isQuestScheduledFor(q, day));
+  const total = active.length;
+  const done = active.filter(q => RPG.isDone(q, day)).length;
   return { done: done, total: total };
 };
 
-// ---- Jour 6 : séries et pénalités ----
+// ---- Boutique : cosmétiques & récompenses réelles ----
+RPG.addReward = function (f) {
+  const title = String(f.title || "").trim().slice(0, 60);
+  if (!title) throw new Error("Le titre de la récompense est obligatoire.");
+  const cost = Math.min(10000, Math.max(5, Math.floor(Number(f.cost) || 0)));
+  if (!isFinite(cost) || cost < 5) throw new Error("Le prix doit être d'au moins 5 Or.");
+  const note = String(f.note || "").trim().slice(0, 120);
+  const icon = typeof f.icon === "string" && f.icon.length <= 24 ? f.icon : "star";
+  const rw = { id: RPG.newId("rw"), title: title, note: note, cost: cost, icon: icon, redeemedCount: 0, lastRedeemedAt: null };
+  RPG.state.shopRewards.unshift(rw);
+  RPG.commit({ changedRewardId: rw.id });
+  return rw;
+};
+
+RPG.deleteReward = function (id) {
+  RPG.state.shopRewards = RPG.state.shopRewards.filter(r => r.id !== id);
+  RPG.commit({ deletedRewardId: id });
+};
+
+RPG.redeemReward = function (id) {
+  const rw = RPG.state.shopRewards.find(r => r.id === id);
+  if (!rw) throw new Error("Récompense introuvable.");
+  if ((RPG.state.player.gold || 0) < rw.cost) {
+    throw new Error("Il te manque " + (rw.cost - (RPG.state.player.gold || 0)) + " Or pour cette récompense.");
+  }
+  RPG.state.player.gold -= rw.cost;
+  rw.redeemedCount = (rw.redeemedCount || 0) + 1;
+  rw.lastRedeemedAt = new Date().toISOString();
+  RPG.commit({ changedRewardId: rw.id });
+  return rw;
+};
+
+RPG.hasCosmetic = function (id, s) {
+  s = s || RPG.state;
+  return Array.isArray(s.player.unlockedCosmetics) && s.player.unlockedCosmetics.indexOf(id) !== -1;
+};
+
+RPG.buyOrEquipCosmetic = function (id, isPro) {
+  const item = RPG.cosmeticById(id);
+  if (!item) throw new Error("Cosmétique introuvable.");
+  if (item.proOnly && !isPro) {
+    const err = new Error("Cet élément exclusif nécessite Life RPG Pro.");
+    err.code = "PRO_REQUIRED";
+    throw err;
+  }
+  const p = RPG.state.player;
+  p.unlockedCosmetics = p.unlockedCosmetics || [];
+  p.cosmetics = p.cosmetics || { frame: "default", acc: "none", themeSkin: "studio" };
+
+  let bought = false;
+  if (!RPG.hasCosmetic(id)) {
+    if ((p.gold || 0) < item.cost) {
+      throw new Error("Or insuffisant : il faut " + item.cost + " Or.");
+    }
+    p.gold -= item.cost;
+    p.unlockedCosmetics.push(id);
+    bought = true;
+  }
+
+  // Bascule équipement (clic sur l'équipement déjà actif -> remet par défaut)
+  const defVal = item.slot === "frame" ? "default" : item.slot === "acc" ? "none" : "studio";
+  p.cosmetics[item.slot] = (!bought && p.cosmetics[item.slot] === id) ? defVal : id;
+  RPG.commit();
+  return { item: item, bought: bought, equipped: p.cosmetics[item.slot] === id };
+};
+
+// ---- Séries et pénalités ----
 RPG.isValidDay = function (day) {
   const dd = RPG.state.days[day];
   return !!(dd && dd.done > 0);
 };
 
-// Nombre de jours validés consécutifs, en remontant depuis `day`
 RPG.streakEndingAt = function (day) {
   let n = 0;
   while (n < 3650 && RPG.isValidDay(day)) { n++; day = RPG.addDays(day, -1); }
   return n;
 };
 
-// Série actuelle : aujourd'hui compte s'il est déjà validé, sinon on part d'hier
 RPG.streak = function () {
   const t = RPG.todayKey();
   return RPG.isValidDay(t) ? RPG.streakEndingAt(t) : RPG.streakEndingAt(RPG.addDays(t, -1));
 };
 
-// Bonus d'XP : basé sur la série jusqu'à hier (stable toute la journée)
 RPG.streakBonus = function () {
   const n = RPG.streakEndingAt(RPG.addDays(RPG.todayKey(), -1));
   const fx = RPG.talentFx();
   return Math.min(RPG.STREAK_BONUS_MAX + fx.streakMax, n * (RPG.STREAK_BONUS_PER_DAY + fx.streakPerDay));
 };
 
-// Évalue les jours écoulés depuis la dernière visite : chaque quête manquée coûte des PV.
-// Une quête créée le jour J ne compte qu'à partir de J+1 (jour de grâce).
 RPG._processDays = function () {
   const s = RPG.state, p = s.player;
   const today = RPG.todayKey();
@@ -565,11 +776,13 @@ RPG._processDays = function () {
 
   const fxl = RPG.talentFx();
   let d = RPG.addDays(p.lastCheckedDay, 1);
-  const earliest = RPG.addDays(yesterday, -59);          // on ne rattrape pas plus de 60 jours
+  const earliest = RPG.addDays(yesterday, -59);
   if (d < earliest) d = earliest;
   while (d <= yesterday) {
     let lostToday = 0;
     s.quests.forEach(q => {
+      if (q.archived || q.recurrence === "once") return;
+      if (!RPG.isQuestScheduledFor(q, d)) return;
       const created = q.createdAt ? RPG.dayKey(new Date(q.createdAt)) : today;
       if (created < d && !q.done[d]) {
         report.missed++;
@@ -577,7 +790,6 @@ RPG._processDays = function () {
       }
     });
     if (lostToday > 0) report.missedDays++;
-    // le boss riposte : il regagne des PV chaque jour de la semaine où tu rates tes quêtes
     const bo = s.boss;
     if (bo && !bo.defeated && lostToday > 0 && !RPG.isValidDay(d) && d >= bo.weekKey && d < RPG.addDays(bo.weekKey, 7)) {
       const hb = bo.hp;
@@ -593,34 +805,31 @@ RPG._processDays = function () {
   return report;
 };
 
-// À appeler quand l'appli revient au premier plan (changement de jour)
 RPG.refreshDay = function () {
   RPG.lastReport = RPG.processDays();
   RPG.commit();
   return RPG.lastReport;
 };
 
-// ---- Jour 8 : boss hebdomadaire ----
-RPG.dayOfWeek = function (day) {                 // lundi = 0 ... dimanche = 6
+// ---- Boss hebdomadaire ----
+RPG.dayOfWeek = function (day) {
   const a = day.split("-").map(Number);
   return (new Date(a[0], a[1] - 1, a[2], 12).getDay() + 6) % 7;
 };
 RPG.mondayOf = function (day) { return RPG.addDays(day, -RPG.dayOfWeek(day)); };
-RPG.daysLeftInWeek = function (day) { return 7 - RPG.dayOfWeek(day); };   // aujourd'hui compris
+RPG.daysLeftInWeek = function (day) { return 7 - RPG.dayOfWeek(day); };
 
 RPG.weekIndex = function (day) {
   const a = RPG.mondayOf(day).split("-").map(Number);
   return Math.floor(Date.UTC(a[0], a[1] - 1, a[2]) / 604800000);
 };
 
-// XP de base que rapporteraient toutes tes quêtes en une journée
 RPG.dailyBase = function () {
-  return RPG.state.quests.reduce((n, q) => n + RPG.diffOf(q.difficulty).xp, 0);
+  return RPG.state.quests.filter(q => !q.archived).reduce((n, q) => n + RPG.diffOf(q.difficulty).xp, 0);
 };
 
 RPG.bossReward = function (b) { return Math.round(b.maxHp * RPG.BOSS_REWARD_RATIO * (1 + RPG.talentFx().bossReward)); };
 
-// Le boss est calibré sur ce qui reste de la semaine : un boss créé jeudi est plus faible
 RPG.newBoss = function (today) {
   const def = RPG.BOSSES[RPG.weekIndex(today) % RPG.BOSSES.length];
   const base = RPG.dailyBase() || RPG.BOSS_DEFAULT_DAILY;
@@ -629,7 +838,6 @@ RPG.newBoss = function (today) {
            defeated: false, rewardXP: 0, rewardHeal: 0, trophyId: null };
 };
 
-// Archive le boss de la semaine passée et en fait apparaître un nouveau
 RPG.ensureBoss = function () {
   const s = RPG.state, today = RPG.todayKey(), wk = RPG.mondayOf(today);
   if (s.boss && s.boss.weekKey >= wk) return false;
@@ -653,11 +861,10 @@ RPG.processDays = function () {
   return report;
 };
 
-// ---- Jour 9 : talents ----
+// ---- Talents ----
 RPG.isTalentOn = function (t, s) { s = s || RPG.state; return s.stats[t.stat].level >= t.level; };
 RPG.talentIds = function (s) { return RPG.TALENTS.filter(t => RPG.isTalentOn(t, s)).map(t => t.id); };
 
-// Somme des effets de tous les talents débloqués
 RPG.talentFx = function (s) {
   s = s || RPG.state;
   const fx = { xpStat: {}, xpAll: 0, diffBonus: {}, bossDmg: 0, bossReward: 0, bossRegenCut: 0,
@@ -676,14 +883,12 @@ RPG.talentFx = function (s) {
   return fx;
 };
 
-// PV max = base + talents ; la vie actuelle ne dépasse jamais le max (pas de PV gratuits à l'annulation)
 RPG.syncMaxHp = function (s) {
   s = s || RPG.state;
   s.player.maxHp = RPG.BASE_HP + RPG.talentFx(s).maxHp;
   s.player.hp = Math.min(s.player.hp, s.player.maxHp);
 };
 
-// Phrases lisibles pour la liste des bonus actifs
 RPG.fxLines = function (fx) {
   const pc = v => Math.round(v * 100) + " %";
   const out = [];
@@ -701,10 +906,9 @@ RPG.fxLines = function (fx) {
   return out;
 };
 
-// ---- Jour 10 : succès et objets ----
+// ---- Succès et objets ----
 RPG.achById = function (id) { return RPG.ACHIEVEMENTS.find(a => a.id === id) || null; };
 
-// Définition d'un objet : ceux des succès, et les trophées de boss (« trophy-N »)
 RPG.itemDef = function (id) {
   const m = /^trophy-(\d+)$/.exec(String(id));
   if (m) {
@@ -726,7 +930,6 @@ RPG.removeLoot = function (id) {
   if (l.count <= 0) RPG.state.loot = RPG.state.loot.filter(x => x.id !== id);
 };
 
-// Valeur actuelle de ce qu'un succès mesure
 RPG.metric = function (kind, s) {
   s = s || RPG.state;
   const levels = RPG.STATS.map(d => s.stats[d.id].level);
@@ -746,7 +949,6 @@ RPG.metric = function (kind, s) {
 
 RPG.hasAch = function (id) { return RPG.state.achievements.some(a => a.id === id); };
 
-// Débloque les succès atteints (définitif) et remet leur objet. Retourne la liste des nouveaux succès.
 RPG.checkAchievements = function () {
   const s = RPG.state, out = [];
   RPG.ACHIEVEMENTS.forEach(a => {
@@ -760,7 +962,6 @@ RPG.checkAchievements = function () {
 
 RPG.achProgress = function (a) { return { value: Math.min(a.n, RPG.metric(a.kind)), n: a.n }; };
 
-// Affiche (ou retire) un succès débloqué sur le profil
 RPG.setBadge = function (id) {
   const p = RPG.state.player;
   if (id && !RPG.hasAch(id)) return;
@@ -768,8 +969,7 @@ RPG.setBadge = function (id) {
   RPG.commit();
 };
 
-// ---- Jour 11 : historique ----
-// Les n derniers jours (aujourd'hui compris), du plus ancien au plus récent
+// ---- Historique ----
 RPG.dayList = function (n, end) {
   end = end || RPG.todayKey();
   const out = [];
@@ -780,7 +980,6 @@ RPG.dayList = function (n, end) {
   return out;
 };
 
-// XP par stat sur les n dernières semaines (lundi → dimanche), la semaine en cours en dernier
 RPG.weekly = function (weeks) {
   const monday = RPG.mondayOf(RPG.todayKey());
   const out = [];
@@ -801,7 +1000,6 @@ RPG.weekly = function (weeks) {
   return out;
 };
 
-// Carte de régularité : `weeks` semaines pleines, jour par jour, semaine après semaine (lundi en premier)
 RPG.heatmap = function (weeks) {
   const today = RPG.todayKey();
   const start = RPG.addDays(RPG.mondayOf(today), -7 * (weeks - 1));
@@ -815,7 +1013,6 @@ RPG.heatmap = function (weeks) {
   return cells;
 };
 
-// Chiffres clés sur les n derniers jours
 RPG.activitySummary = function (n) {
   const list = RPG.dayList(n);
   const active = list.filter(d => d.done > 0);
@@ -832,16 +1029,16 @@ RPG.setAvatar = function (o) {
   RPG.commit();
 };
 
-// ---- Arène : duels contre des rivaux générés (de vrais joueurs plus tard, avec un compte) ----
+// ---- Arène ----
 RPG.RIVAL_NAMES = ["Kaïto", "Mira", "Zéphyr", "Nala", "Orion", "Soraya", "Tidus", "Élya", "Bastien", "Yuna", "Ragnar", "Lio", "Ayla", "Dorian", "Sakura", "Malik", "Iris", "Théo", "Nyx", "Kenji"];
 RPG.RIVAL_TITLES = ["la Rapide", "le Têtu", "l'Ombre", "le Brave", "la Sage", "le Flamboyant", "la Tempête", "le Silencieux"];
 RPG.ARENA_TIERS = [
-  { id: "easy", label: "Facile",    factor: 0.85, reward: 15 },
-  { id: "even", label: "Égal",      factor: 1.03, reward: 25 },
-  { id: "hard", label: "Difficile", factor: 1.15, reward: 40 }
+  { id: "easy", label: "Facile",    factor: 0.85, reward: 15, gold: 8 },
+  { id: "even", label: "Égal",      factor: 1.03, reward: 25, gold: 15 },
+  { id: "hard", label: "Difficile", factor: 1.15, reward: 40, gold: 25 }
 ];
 RPG._hash = function (str) { let h = 2166136261 >>> 0; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return h >>> 0; };
-RPG._rng = function (seed) {                       // générateur pseudo-aléatoire reproductible (mulberry32)
+RPG._rng = function (seed) {
   let a = seed >>> 0;
   return function () { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 };
@@ -863,7 +1060,6 @@ RPG.fighterStats = function (f) {
   };
 };
 
-// Trois rivaux par jour (facile / égal / difficile), calculés à partir de TES stats : toujours les mêmes pour un jour donné
 RPG.rivalsOfDay = function (day) {
   day = day || RPG.todayKey();
   const me = RPG.fighter(RPG.state);
@@ -874,7 +1070,7 @@ RPG.rivalsOfDay = function (day) {
     const budget = Math.max(5, Math.round(total * tier.factor));
     const weights = RPG.STATS.map(() => 0.6 + rng());
     const fav = Math.floor(rng() * RPG.STATS.length);
-    weights[fav] += 1.6;                                              // une stat favorite : c'est elle qui décide de sa classe
+    weights[fav] += 1.6;
     const wsum = weights.reduce((a, b) => a + b, 0);
     const stats = {};
     RPG.STATS.forEach((d, i) => { stats[d.id] = Math.max(1, Math.round(budget * weights[i] / wsum)); });
@@ -886,7 +1082,6 @@ RPG.rivalsOfDay = function (day) {
   });
 };
 
-// Combat au tour par tour, entièrement déterminé par les stats et la graine : même graine = même combat
 RPG.simulateDuel = function (a, b, seed) {
   const rng = RPG._rng(seed), A = RPG.fighterStats(a), B = RPG.fighterStats(b);
   let hpA = A.hp, hpB = B.hp;
@@ -917,15 +1112,16 @@ RPG.canDuel = function (id) {
   return { ok: true };
 };
 
-// Lance un duel : une seule fois par rival et par jour, et seulement après une quête terminée.
 RPG.duel = function (id) {
   const chk = RPG.canDuel(id);
   if (!chk.ok) throw new Error(chk.reason);
   const s = RPG.state, rival = RPG.rivalsOfDay().find(r => r.id === id), me = RPG.fighter(s);
   const sim = RPG.simulateDuel(me, rival, RPG._hash(RPG.todayKey() + "|duel|" + id));
   const reward = sim.won ? rival.tier.reward : 0;
+  const goldReward = sim.won ? (rival.tier.gold || 10) : 0;
   const p = s.player, before = RPG.levelInfo(p.xp).level;
   p.xp += reward;
+  p.gold = (p.gold || 0) + goldReward;
   const after = RPG.levelInfo(p.xp).level;
   p.level = after;
   if (after > before) p.hp = p.maxHp;
@@ -935,7 +1131,7 @@ RPG.duel = function (id) {
   s.arena.log = s.arena.log.slice(0, 10);
   const achievements = RPG.checkAchievements();
   RPG.commit();
-  return { sim: sim, rival: rival, me: me, won: sim.won, reward: reward, playerUp: after - before, playerLevel: after, achievements: achievements };
+  return { sim: sim, rival: rival, me: me, won: sim.won, reward: reward, goldReward: goldReward, playerUp: after - before, playerLevel: after, achievements: achievements };
 };
 
 RPG.setOnboarded = function (v) {
@@ -951,5 +1147,5 @@ RPG.setName = function (name) {
 RPG.init = function () {
   RPG.state = RPG.load();
   RPG.lastReport = RPG.processDays();
-  RPG.commit();
+  RPG.commit({ skipCloud: true });
 };

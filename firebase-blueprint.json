@@ -1,0 +1,355 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Hero state, progression, gold balance, avatar cosmetics, boss state, talents, achievements, and activity summary for a user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "xp": {
+          "type": "integer"
+        },
+        "level": {
+          "type": "integer"
+        },
+        "hp": {
+          "type": "integer"
+        },
+        "maxHp": {
+          "type": "integer"
+        },
+        "gold": {
+          "type": "integer"
+        },
+        "bestStreak": {
+          "type": "integer"
+        },
+        "classId": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "lastCheckedDay": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10
+        },
+        "badge": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "avatar": {
+          "type": "object"
+        },
+        "stats": {
+          "type": "object"
+        },
+        "unlockedCosmetics": {
+          "type": "array"
+        },
+        "talents": {
+          "type": "array"
+        },
+        "achievements": {
+          "type": "array"
+        },
+        "loot": {
+          "type": "array"
+        },
+        "boss": {
+          "type": "object"
+        },
+        "bossLog": {
+          "type": "array"
+        },
+        "arena": {
+          "type": "object"
+        },
+        "days": {
+          "type": "object"
+        },
+        "flags": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "xp",
+        "level",
+        "hp",
+        "maxHp",
+        "gold",
+        "bestStreak",
+        "lastCheckedDay",
+        "avatar",
+        "stats",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Quest": {
+      "title": "Quest",
+      "description": "Daily, scheduled, or one-time quest tracked by the user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "stat": {
+          "type": "string",
+          "enum": ["force", "intellect", "discipline", "creativite", "vitalite"],
+          "maxLength": 20
+        },
+        "difficulty": {
+          "type": "string",
+          "enum": ["facile", "moyen", "difficile"],
+          "maxLength": 20
+        },
+        "recurrence": {
+          "type": "string",
+          "enum": ["daily", "weekdays", "custom", "once"],
+          "maxLength": 20
+        },
+        "daysOfWeek": {
+          "type": "array"
+        },
+        "done": {
+          "type": "object"
+        },
+        "archived": {
+          "type": "boolean"
+        },
+        "clientCreatedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "stat",
+        "difficulty",
+        "recurrence",
+        "done",
+        "archived",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ShopReward": {
+      "title": "ShopReward",
+      "description": "Custom real-life reward created by the player and purchasable with in-game Gold.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "cost": {
+          "type": "integer"
+        },
+        "icon": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "redeemedCount": {
+          "type": "integer"
+        },
+        "lastRedeemedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "cost",
+        "redeemedCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AccountMeta": {
+      "title": "AccountMeta",
+      "description": "Private subscription plan, trial state, and AI coach usage tracking.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "plan": {
+          "type": "string",
+          "enum": ["free", "pro_trial", "pro"],
+          "maxLength": 20
+        },
+        "trialUsed": {
+          "type": "boolean"
+        },
+        "trialStartedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "proExpiresAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "redeemedCodeHash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "maxLength": 64
+        },
+        "aiCallsToday": {
+          "type": "integer"
+        },
+        "aiLastDay": {
+          "type": "string",
+          "maxLength": 12
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "plan",
+        "trialUsed",
+        "aiCallsToday",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProCode": {
+      "title": "ProCode",
+      "description": "Single-use prepaid Pass Pro activation voucher hashed by SHA-256 for Gabon Mobile Money or local checkout buyers.",
+      "type": "object",
+      "properties": {
+        "codeHash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "maxLength": 64
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "durationDays": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["unused", "used"],
+          "maxLength": 16
+        },
+        "createdByEmail": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "redeemedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "redeemedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "codeHash",
+        "label",
+        "durationDays",
+        "status",
+        "createdByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/profile/{docId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Main hero state document stored at profile/main for a user."
+    },
+    "/users/{userId}/quests/{questId}": {
+      "schema": { "$ref": "#/entities/Quest" },
+      "description": "User quests synced in real time across devices."
+    },
+    "/users/{userId}/shopRewards/{rewardId}": {
+      "schema": { "$ref": "#/entities/ShopReward" },
+      "description": "Custom real-life rewards purchasable with Gold."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/AccountMeta" },
+      "description": "Private plan and AI quota metadata for the user."
+    },
+    "/proCodes/{codeHash}": {
+      "schema": { "$ref": "#/entities/ProCode" },
+      "description": "Hashed single-use Pass Pro activation vouchers issued by the verified app owner."
+    }
+  }
+}

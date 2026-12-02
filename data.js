@@ -1,9 +1,10 @@
-// data.js — constantes et modèle de données (Life RPG)
+// data.js — constantes et modèle de données (Life RPG v2)
 window.RPG = window.RPG || {};
 
 RPG.SAVE_KEY = "liferpg.save";
 RPG.VERSION = 1;
-RPG.MAX_IMPORT_BYTES = 20 * 1024 * 1024;   // taille maximale d'un fichier importé (une vraie sauvegarde pèse bien moins)
+RPG.MAX_IMPORT_BYTES = 20 * 1024 * 1024;
+RPG.FREE_QUEST_LIMIT = 7;
 
 // Les 5 attributs du personnage
 RPG.STATS = [
@@ -27,36 +28,51 @@ RPG.newState = function () {
       xp: 0,
       hp: 100,
       maxHp: 100,
+      gold: 0,
       streak: 0,
-      lastActiveDate: null,  // "AAAA-MM-JJ"
-      classId: null,         // classe actuelle (jour 3)
-      lastCheckedDay: RPG.addDays(RPG.todayKey(), -1),   // dernier jour déjà évalué (jour 6)
+      lastActiveDate: null,
+      classId: null,
+      lastCheckedDay: RPG.addDays(RPG.todayKey(), -1),
       bestStreak: 0,
-      badge: null,           // succès affiché sur le profil
-      avatar: { skin: 2, hair: 0, color: 1 }   // mini-personnage (teint, coiffure, couleur des cheveux)
+      badge: null,
+      avatar: { skin: 2, hair: 0, color: 1 },
+      cosmetics: { frame: "default", acc: "none", themeSkin: "studio" },
+      unlockedCosmetics: []
     },
     stats: stats,
-    quests: [],         // { id, title, stat, difficulty, done:{date:{xp,stat}}, archived }  (jour 5)
-    boss: null,         // boss de la semaine : { weekKey, name, line, maxHp, hp, defeated, rewardXP, rewardHeal }
-    bossLog: [],        // boss terminés : { weekKey, name, maxHp, result: "win" | "loss" }
-    talents: [],        // ids de talents débloqués                       (jour 9)
-    achievements: [],   // succès débloqués : { id, date }
-    loot: [],           // objets obtenus : { id, count, date }
-    flags: { onboarded: false },   // tutoriel de démarrage déjà vu
-    arena: { day: null, fought: {}, wins: 0, losses: 0, log: [] },   // duels du jour : { easy|even|hard: { won, xp } }
-    days: {}            // journal : { "AAAA-MM-JJ": { done, xp } }
+    quests: [],
+    shopRewards: [],
+    boss: null,
+    bossLog: [],
+    talents: [],
+    achievements: [],
+    loot: [],
+    flags: { onboarded: false },
+    arena: { day: null, fought: {}, wins: 0, losses: 0, log: [] },
+    days: {}
   };
 };
 
-// ---- Jour 2 : progression ----
-// XP gagnée selon la difficulté d'une quête
+// Progression & Économie d'Or
 RPG.DIFFICULTIES = [
-  { id: "facile",    label: "Facile",    xp: 10 },
-  { id: "moyen",     label: "Moyen",     xp: 20 },
-  { id: "difficile", label: "Difficile", xp: 40 }
+  { id: "facile",    label: "Facile",    xp: 10, gold: 5 },
+  { id: "moyen",     label: "Moyen",     xp: 20, gold: 10 },
+  { id: "difficile", label: "Difficile", xp: 40, gold: 20 }
 ];
 
-// Titres du personnage selon son niveau global
+RPG.GOLD_REWARDS = { facile: 5, moyen: 10, difficile: 20 };
+RPG.PERFECT_DAY_GOLD = 15;
+RPG.BOSS_GOLD_RATIO = 0.15;
+RPG.ARENA_GOLD = { easy: 8, even: 15, hard: 25 };
+
+RPG.RECURRENCES = [
+  { id: "daily",    label: "Tous les jours" },
+  { id: "weekdays", label: "Lun–Ven" },
+  { id: "custom",   label: "Jours précis" },
+  { id: "once",     label: "Ponctuelle" }
+];
+RPG.WEEK_DAYS = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
+
 RPG.TITLES = [
   { min: 1,  label: "Novice" },
   { min: 5,  label: "Apprenti" },
@@ -71,8 +87,7 @@ RPG.titleFor = function (level) {
   return t;
 };
 
-// ---- Jour 3 : classes ----
-// La classe dépend de ta stat dominante. Elle donne un bonus d'XP sur cette stat.
+// Classes
 RPG.CLASSES = [
   { id: "guerrier",  label: "Guerrier",  stat: "force",      desc: "Le corps d'abord : sport, effort, endurance." },
   { id: "erudit",    label: "Érudit",    stat: "intellect",  desc: "Apprendre, étudier, comprendre." },
@@ -80,27 +95,87 @@ RPG.CLASSES = [
   { id: "artisan",   label: "Artisan",   stat: "creativite", desc: "Construire, dessiner, composer." },
   { id: "gardien",   label: "Gardien",   stat: "vitalite",   desc: "Sommeil, nutrition, récupération." }
 ];
-RPG.CLASS_MIN_XP = 100;   // XP totale pour débloquer une classe
-RPG.CLASS_BONUS = 0.10;   // +10 % d'XP sur la stat de la classe
-RPG.CLASS_SWITCH = 1.10;  // pour changer de classe, une autre stat doit dépasser l'actuelle de 10 %
+RPG.CLASS_MIN_XP = 100;
+RPG.CLASS_BONUS = 0.10;
+RPG.CLASS_SWITCH = 1.10;
 
-// ---- Jour 5 : quêtes d'exemple (bouton « Ajouter des exemples ») ----
+// Quêtes d'exemple
 RPG.PRESET_QUESTS = [
-  { title: "Étudier 30 minutes",     stat: "intellect",  difficulty: "moyen" },
-  { title: "10 minutes créatives",   stat: "creativite", difficulty: "facile" },
-  { title: "Sport 20 minutes",       stat: "force",      difficulty: "moyen" },
-  { title: "Dormir avant minuit",    stat: "vitalite",   difficulty: "facile" },
-  { title: "Planifier demain",       stat: "discipline", difficulty: "facile" }
+  { title: "Étudier 30 minutes",     stat: "intellect",  difficulty: "moyen",  recurrence: "daily" },
+  { title: "10 minutes créatives",   stat: "creativite", difficulty: "facile", recurrence: "daily" },
+  { title: "Sport 20 minutes",       stat: "force",      difficulty: "moyen",  recurrence: "weekdays" },
+  { title: "Dormir avant minuit",    stat: "vitalite",   difficulty: "facile", recurrence: "daily" },
+  { title: "Planifier demain",       stat: "discipline", difficulty: "facile", recurrence: "daily" }
 ];
 
-// ---- Jour 6 : séries et vie ----
-RPG.STREAK_BONUS_PER_DAY = 0.02;   // +2 % d'XP par jour de série
-RPG.STREAK_BONUS_MAX = 0.20;       // plafonné à +20 %
-RPG.HP_LOSS = { facile: 3, moyen: 5, difficile: 8 };   // PV perdus par quête manquée
-RPG.HEAL_PER_QUEST = 5;            // PV rendus par quête terminée
-RPG.TIRED_MULT = 0.5;              // à 0 PV (épuisé) : XP divisée par 2
+// Boutique : Cosmétiques & Thèmes Studio
+RPG.COSMETICS = [
+  { id: "frame-ember",    slot: "frame",     name: "Halo Braise",       desc: "Cadre orangé incandescent pour ton avatar.", cost: 50,  proOnly: false, preview: "#F59E0B" },
+  { id: "frame-aurora",   slot: "frame",     name: "Anneau Aurore",     desc: "Double dégradé cyan et émeraude.",          cost: 90,  proOnly: false, preview: "#00D4FF" },
+  { id: "frame-obsidian", slot: "frame",     name: "Bordure Obsidienne",desc: "Contour violet sombre haute précision.",    cost: 140, proOnly: false, preview: "#A78BFA" },
+  { id: "frame-royal",    slot: "frame",     name: "Couronne Solaire",  desc: "Cadre Prestige réservé aux membres Pro.",   cost: 200, proOnly: true,  preview: "#FBBF24" },
 
-// ---- Jour 8 : boss hebdomadaire ----
+  { id: "acc-headphones", slot: "acc",       name: "Casque Focus",      desc: "Casque audio stylisé sur ton avatar.",      cost: 65,  proOnly: false, preview: "#38BDF8" },
+  { id: "acc-visor",      slot: "acc",       name: "Visière Cyber",     desc: "Lunettes néon futuristes.",                 cost: 110, proOnly: false, preview: "#00D4FF" },
+  { id: "acc-crown",      slot: "acc",       name: "Diadème Doré",      desc: "Couronne miniature au sommet du portrait.", cost: 170, proOnly: false, preview: "#FBBF24" },
+  { id: "acc-halo",       slot: "acc",       name: "Aura Stellaire",    desc: "Orbe lumineux flottant (Pro).",             cost: 240, proOnly: true,  preview: "#A78BFA" },
+
+  { id: "skin-emerald",   slot: "themeSkin", name: "Studio Émeraude",   desc: "Reflets d'ambiance vert émeraude.",         cost: 80,  proOnly: false, preview: "#10B981" },
+  { id: "skin-crimson",   slot: "themeSkin", name: "Forge Rubis",       desc: "Reflets chaleureux ambre et rubis.",        cost: 120, proOnly: false, preview: "#FB7185" },
+  { id: "skin-amethyst",  slot: "themeSkin", name: "Nébuleuse Pro",     desc: "Ambiance studio améthyste & or (Pro).",     cost: 180, proOnly: true,  preview: "#8B5CF6" }
+];
+
+RPG.PRESET_REWARDS = [
+  { title: "1 épisode de série sans culpabilité", note: "Pause détente méritée",     cost: 40,  icon: "star" },
+  { title: "Session jeu vidéo 45 min",           note: "Récompense après effort",   cost: 60,  icon: "sword" },
+  { title: "Café ou douceur préférée",           note: "Petit plaisir du jour",     cost: 30,  icon: "flame" },
+  { title: "Soirée cinéma ou restaurant",        note: "Grande récompense hebdo",   cost: 160, icon: "crown" }
+];
+
+RPG.CHALLENGE_PACKS = [
+  {
+    id: "pack-focus",
+    name: "Sprint Focus 7 jours",
+    desc: "3 habitudes pour couper les distractions et finir tes tâches clés.",
+    proOnly: false,
+    quests: [
+      { title: "Bloc Deep Work 45 min sans téléphone", stat: "discipline", difficulty: "difficile", recurrence: "weekdays" },
+      { title: "Zéro réseau social avant midi",        stat: "discipline", difficulty: "moyen",     recurrence: "daily" },
+      { title: "Bilan écrit de 3 lignes le soir",     stat: "intellect",  difficulty: "facile",    recurrence: "daily" }
+    ]
+  },
+  {
+    id: "pack-vitalite",
+    name: "Énergie & Sommeil",
+    desc: "Routine physique et récupération pour recharger tes PV.",
+    proOnly: true,
+    quests: [
+      { title: "Boire 1,5 L d'eau dans la journée",   stat: "vitalite",   difficulty: "facile",    recurrence: "daily" },
+      { title: "Marche rapide ou gainage 25 min",     stat: "force",      difficulty: "moyen",     recurrence: "weekdays" },
+      { title: "Couper les écrans 30 min avant lit",  stat: "vitalite",   difficulty: "moyen",     recurrence: "daily" }
+    ]
+  },
+  {
+    id: "pack-creator",
+    name: "Créateur Régulier",
+    desc: "Construis, apprends et publie chaque semaine.",
+    proOnly: true,
+    quests: [
+      { title: "Produire 30 min sur un projet perso", stat: "creativite", difficulty: "difficile", recurrence: "weekdays" },
+      { title: "Lire 15 pages d'un livre utile",      stat: "intellect",  difficulty: "moyen",     recurrence: "daily" },
+      { title: "Noter 3 idées nouvelles",             stat: "creativite", difficulty: "facile",    recurrence: "daily" }
+    ]
+  }
+];
+
+// Séries et vie
+RPG.STREAK_BONUS_PER_DAY = 0.02;
+RPG.STREAK_BONUS_MAX = 0.20;
+RPG.HP_LOSS = { facile: 3, moyen: 5, difficile: 8 };
+RPG.HEAL_PER_QUEST = 5;
+RPG.TIRED_MULT = 0.5;
+
+// Boss hebdomadaire
 RPG.BOSSES = [
   { name: "Le Procrastinateur",      line: "« Encore cinq minutes… »" },
   { name: "Dame Fatigue",            line: "« Reste au lit, personne ne te verra. »" },
@@ -111,16 +186,14 @@ RPG.BOSSES = [
   { name: "Hydre des Notifications", line: "« Une tête coupée, trois messages. »" },
   { name: "Le Roi du « Plus tard »", line: "« Tout vient à point à qui ne fait rien. »" }
 ];
-RPG.BOSS_RATIO = 0.7;            // PV du boss = 70 % de l'XP de base que tes quêtes rapportent sur la semaine
-RPG.BOSS_MIN_HP = 60;            // PV minimum
-RPG.BOSS_DEFAULT_DAILY = 40;     // XP quotidienne supposée si tu n'as encore aucune quête
-RPG.BOSS_REGEN = 0.08;           // le boss regagne 8 % de ses PV par jour où tu rates tes quêtes
-RPG.BOSS_REWARD_RATIO = 0.25;    // récompense de victoire : 25 % de ses PV en XP
-RPG.BOSS_REWARD_HEAL = 20;       // et 20 PV pour toi
+RPG.BOSS_RATIO = 0.7;
+RPG.BOSS_MIN_HP = 60;
+RPG.BOSS_DEFAULT_DAILY = 40;
+RPG.BOSS_REGEN = 0.08;
+RPG.BOSS_REWARD_RATIO = 0.25;
+RPG.BOSS_REWARD_HEAL = 20;
 
-// ---- Jour 9 : arbre de talents ----
-// 6 paliers par stat (niveaux 2, 4, 6, 8, 10, 12). Un talent se débloque tout seul quand sa stat atteint le niveau requis
-// (et se reverrouille si l'XP est annulée).
+// Arbre de talents
 RPG.BASE_HP = 100;
 RPG.TALENTS = [
   { id: "force-1", stat: "force", level: 2, name: "Échauffement", desc: "+8 % d'XP en Force.", fx: { xpStat: 0.08 } },
@@ -155,15 +228,13 @@ RPG.TALENTS = [
   { id: "vitalite-6", stat: "vitalite", level: 12, name: "Régénération", desc: "+3 PV par quête terminée.", fx: { heal: 3 } }
 ];
 
-// ---- Jour 10 : succès et objets ----
+// Succès et objets
 RPG.RARITIES = [
   { id: "common",    label: "Commun" },
   { id: "rare",      label: "Rare" },
   { id: "epic",      label: "Épique" },
   { id: "legendary", label: "Légendaire" }
 ];
-// kind : ce qu'on mesure (completions, streak, perfect, bosses, level, statlevel, allstats, talents) ; n : seuil
-// item : l'objet de loot remis au déblocage (cosmétique : aucun bonus, donc rien à exploiter)
 RPG.ACHIEVEMENTS = [
   { id: "first-quest",   cat: "Débuts",      name: "Premier pas",            desc: "Termine ta première quête.",                 kind: "completions", n: 1,   rarity: "common",    item: { name: "Plume du débutant",       icon: "feather" } },
   { id: "ten-quests",    cat: "Débuts",      name: "Échauffé",               desc: "Termine 10 quêtes.",                         kind: "completions", n: 10,  rarity: "common",    item: { name: "Sablier d'ardeur",        icon: "clock" } },

@@ -26,7 +26,11 @@ window.Arena = (function () {
       const body = el("div", "rv-body");
       body.append(el("b", "", r.name), el("small", "", "Niv. " + r.level + " · " + classLabel(r.classId)));
       const tags = el("div", "rv-tags");
-      tags.append(el("span", "rv-tier t-" + r.id, r.tier.label), el("span", "rv-gain", "+" + r.tier.reward + " XP"));
+      tags.append(
+        el("span", "rv-tier t-" + r.id, r.tier.label),
+        el("span", "rv-gain", "+" + r.tier.reward + " XP"),
+        el("span", "rv-gold", "+" + (r.tier.gold || 10) + " Or")
+      );
       body.appendChild(tags);
       const act = el("div", "rv-act");
       const done = s.arena.fought[r.id];
@@ -46,7 +50,7 @@ window.Arena = (function () {
     let msg;
     if (RPG.todayProgress().done < 1) msg = "Termine une quête aujourd'hui pour entrer dans l'arène.";
     else if (open === 0) msg = "Reviens demain : de nouveaux rivaux t'attendent.";
-    else msg = open + (open > 1 ? " duels disponibles" : " duel disponible") + " aujourd'hui. Chaque victoire rapporte de l'XP.";
+    else msg = open + (open > 1 ? " duels disponibles" : " duel disponible") + " aujourd'hui. Chaque victoire rapporte XP et Or.";
     box.appendChild(el("p", "arena-msg", msg));
     const a = s.arena;
     box.appendChild(el("p", "arena-score", "Victoires " + a.wins + " · Défaites " + a.losses));
@@ -55,7 +59,7 @@ window.Arena = (function () {
       a.log.slice(0, 3).forEach(l => log.appendChild(el("li", l.won ? "win" : "lose", l.name + " : " + (l.won ? "victoire +" + l.xp + " XP" : "défaite"))));
       box.appendChild(log);
     }
-    box.appendChild(el("p", "arena-note", "Rivaux générés d'après tes stats. Les duels contre de vrais joueurs arriveront avec le compte."));
+    box.appendChild(el("p", "arena-note", "Rivaux calibrés sur tes stats. Les succès d'arène comptent pour tes trophées."));
   }
 
   // ---------- scène de duel ----------
@@ -111,7 +115,7 @@ window.Arena = (function () {
       result.textContent = "";
       result.appendChild(el("p", "duel-title", res.won ? "Victoire !" : "Défaite"));
       result.appendChild(el("p", "duel-sub", res.won
-        ? res.me.name + " l'emporte contre " + res.rival.name + " : +" + res.reward + " XP."
+        ? res.me.name + " l'emporte contre " + res.rival.name + " : +" + res.reward + " XP · +" + (res.goldReward || 0) + " Or."
         : res.rival.name + " était plus fort aujourd'hui. Monte tes stats et retente ta chance demain."));
       if (res.won) { FX.sound("unlock"); FX.burst(innerWidth / 2, innerHeight * 0.3, { count: 90, power: 10, angle: Math.PI / 2, spread: Math.PI * 1.1 }); }
       close.focus({ preventScroll: true });

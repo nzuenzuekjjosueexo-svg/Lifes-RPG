@@ -1,4 +1,4 @@
-// ui.js — écrans, navigation, événements (liquid glass · mobile et PC)
+// ui.js — écrans, navigation, hidebar, boutique, cloud, IA et événements
 (function () {
   const $ = id => document.getElementById(id);
   const root = document.documentElement;
@@ -12,10 +12,10 @@
 
   const ICONS_BOOK = '<path d="M12 6.5C10.5 5 8 4.5 4 4.5v13c4 0 6.5.5 8 2 1.5-1.5 4-2 8-2v-13c-4 0-6.5.5-8 2z"/><path d="M12 6.5v13"/>';
 
-  // jauge : on anime transform (GPU) et non width
-  function setBar(node, ratio) { node.style.transform = "scaleX(" + Math.max(0, Math.min(1, ratio)) + ")"; }
+  function setBar(node, ratio) {
+    if (node) node.style.transform = "scaleX(" + Math.max(0, Math.min(1, ratio)) + ")";
+  }
 
-  // Pictogrammes (tracés fixes)
   const ICONS = {
     force: '<path d="M6 8v8M18 8v8M3 10v4M21 10v4M6 12h12"/>',
     intellect: '<path d="M12 6.5C10.5 5 8 4.5 4 4.5v13c4 0 6.5.5 8 2 1.5-1.5 4-2 8-2v-13c-4 0-6.5.5-8 2z"/><path d="M12 6.5v13"/>',
@@ -23,7 +23,6 @@
     creativite: '<path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1z"/><path d="M14.5 6.5l3 3"/>',
     vitalite: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>'
   };
-  // pictogrammes des objets de loot
   const ITEM_ICONS = {
     feather: '<path d="M20 4c-8 0-14 5-14 12v4M6 20l8-8M20 4c0 8-4 12-10 12"/>',
     flame: '<path d="M12 3c1 3 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 1-9z"/>',
@@ -38,7 +37,7 @@
     tree: '<circle cx="12" cy="5" r="2.2"/><circle cx="6" cy="19" r="2.2"/><circle cx="18" cy="19" r="2.2"/><path d="M12 7.2V12M12 12l-5 5M12 12l5 5"/>',
     book: ICONS_BOOK
   };
-  window.RPG_ICONS = { stat: ICONS, item: ITEM_ICONS };   // utilisés par le tutoriel
+  window.RPG_ICONS = { stat: ICONS, item: ITEM_ICONS };
   const LOCK = '<rect x="6" y="11" width="12" height="9" rx="2"/><path d="M8.5 11V8.5a3.5 3.5 0 0 1 7 0V11"/>';
   const svg = inner => '<svg viewBox="0 0 24 24" aria-hidden="true">' + inner + "</svg>";
 
@@ -46,7 +45,33 @@
   function statLabel(id) { const d = statDef(id); return d ? d.label : id; }
   function statVar(id) { return "var(--c-" + id + ")"; }
 
-  // ---------- Message (toast) ----------
+  let cloudStatus = {
+    configured: false,
+    user: null,
+    isAdmin: false,
+    account: { plan: "free", trialUsed: false },
+    isPro: false,
+    trialDaysLeft: 0,
+    proDaysLeft: null,
+    syncStatus: "local",
+    publicConfig: { aiConfigured: true, checkoutUrl: "", priceLabel: "", momoAirtel: "", momoMoov: "", contactUrl: "" }
+  };
+  const paymentsEnabled = () => Boolean(window.Payments && window.Payments.isEnabled());
+  root.dataset.payments = paymentsEnabled() ? "on" : "off";
+  const isProUser = () => Boolean(cloudStatus && cloudStatus.isPro);
+  const hasProAccess = () => !paymentsEnabled() || isProUser();
+  function safeHttpsUrl(raw) {
+    const s = typeof raw === "string" ? raw.trim() : "";
+    if (!/^https:\/\//i.test(s)) return "";
+    try {
+      const u = new URL(s);
+      return u.protocol === "https:" ? u.toString() : "";
+    } catch (e) {
+      return "";
+    }
+  }
+
+  // ---------- Toast ----------
   let toastTimer = null;
   function toast(text) {
     const t = $("toast");
@@ -56,37 +81,41 @@
     toastTimer = setTimeout(() => t.classList.remove("show"), 3400);
   }
 
-  // Message court quand les effets de fête sont actifs (les cartes de célébration donnent le détail),
-  // complet quand ils sont désactivés.
   function xpMessage(r) {
     const fancy = FX.isFx();
-    let t = "+" + r.amount + " XP · " + statLabel(r.statId);
+    let t = "+" + r.amount + " XP · +" + (r.gold || 0) + " Or · " + statLabel(r.statId);
+    if (r.perfectGold > 0) t += " · +" + r.perfectGold + " Or (journée parfaite !)";
     if (r.statUp > 0) t += " · " + statLabel(r.statId) + " niv. " + r.statLevel + " !";
     if (r.playerUp > 0) { if (!fancy) t += " · NIVEAU " + r.playerLevel + " ! Vie restaurée."; }
     else if (r.heal > 0) t += " · +" + r.heal + " PV";
     if (r.boss && r.boss.dmg > 0) t += " · Boss −" + r.boss.dmg + " PV";
     if (!fancy) {
-      if (r.boss && r.boss.defeated) t += " · BOSS VAINCU ! +" + r.boss.reward + " XP";
+      if (r.boss && r.boss.defeated) t += " · BOSS VAINCU ! +" + r.boss.reward + " XP" + (r.boss.gold ? " · +" + r.boss.gold + " Or" : "");
       if (r.achievements && r.achievements.length) {
         t += " · Succès : " + r.achievements.map(a => a.name).join(", ");
-        t += " · Objet : " + r.achievements.map(a => a.item.name).join(", ");
       }
-      if (r.boss && r.boss.loot) t += " · Trophée : " + r.boss.loot.name.replace("Trophée : ", "");
       if (r.talents && r.talents.length) t += " · Talent débloqué : " + r.talents.map(x => x.name).join(", ");
       if (r.classChanged) t += " · Nouvelle classe : " + r.classChanged.label + " !";
     }
     return t;
   }
 
-  // ---------- Réglages d'affichage : thème et effet verre ----------
-  const THEME_KEY = "liferpg.theme", GLASS_KEY = "liferpg.glass";
+  // ---------- Apparence, verre, skins studio & hidebar ----------
+  const THEME_KEY = "liferpg.theme", GLASS_KEY = "liferpg.glass", HIDEBAR_KEY = "liferpg.hidebar", SKIN_KEY = "liferpg.skin";
   function store(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
   function load(k, d) { try { return localStorage.getItem(k) || d; } catch (e) { return d; } }
-  const BAR_COLORS = { light: "#F6F7FB", dark: "#0D0F14" };
+  const BAR_COLORS = { light: "#F5F7FB", dark: "#0D0F14" };
   function syncThemeColor(t) {
+    const autoIsLight = window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches;
     document.querySelectorAll('meta[name="theme-color"]').forEach(m => {
       if (!m.dataset.auto) m.dataset.auto = m.getAttribute("content");
-      m.setAttribute("content", t === "light" || t === "dark" ? BAR_COLORS[t] : m.dataset.auto);
+      if (t === "light" || t === "dark") {
+        m.setAttribute("content", BAR_COLORS[t]);
+      } else if (m.getAttribute("media")) {
+        m.setAttribute("content", m.dataset.auto);
+      } else {
+        m.setAttribute("content", autoIsLight ? BAR_COLORS.light : BAR_COLORS.dark);
+      }
     });
   }
   function applyTheme(t) {
@@ -94,12 +123,15 @@
     syncThemeColor(t);
   }
   function applyGlass(g) { if (g === "off") root.dataset.glass = "off"; else delete root.dataset.glass; }
+  function applySkin(skinId) {
+    const val = skinId && skinId !== "studio" ? skinId : "";
+    if (val) root.dataset.skin = val;
+    else delete root.dataset.skin;
+    store(SKIN_KEY, skinId || "studio");
+  }
 
-  // ---------- Radar (Chart.js local) ----------
-  let chart = null;
-  let xpChart = null, weekChart = null;
-  let radarLevels = [];
-
+  // ---------- Radar & Graphiques ----------
+  let chart = null, xpChart = null, weekChart = null, radarLevels = [];
   function cssVar(name) { return getComputedStyle(root).getPropertyValue(name).trim(); }
   function rgba(hex, a) {
     const m = /^#([0-9a-f]{6})$/i.exec(hex);
@@ -107,13 +139,13 @@
     const n = parseInt(m[1], 16);
     return "rgba(" + ((n >> 16) & 255) + "," + ((n >> 8) & 255) + "," + (n & 255) + "," + a + ")";
   }
+  const reducedMotion = () => window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   function renderRadar(s) {
-    if (typeof Chart === "undefined") return;
+    if (typeof Chart === "undefined" || !$("radar")) return;
     const r = RPG.radarData(s);
     radarLevels = r.levels;
     if (!chart) {
-      const reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
       const tint = cssVar("--tint");
       Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
       Chart.defaults.color = cssVar("--label2");
@@ -135,11 +167,8 @@
         options: {
           responsive: true,
           aspectRatio: 1,
-          animation: reduce ? false : { duration: 500 },
-          plugins: {
-            legend: { display: false },
-            tooltip: { callbacks: { label: c => "Niv. " + radarLevels[c.dataIndex] } }
-          },
+          animation: reducedMotion() ? false : { duration: 500 },
+          plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => "Niv. " + radarLevels[c.dataIndex] } } },
           scales: {
             r: {
               min: 0, max: r.max,
@@ -158,7 +187,6 @@
     }
   }
 
-  // les graphiques lisent les couleurs du thème : on les reconstruit quand il change
   function rebuildRadar() {
     [chart, xpChart, weekChart].forEach(c => { if (c) c.destroy(); });
     chart = xpChart = weekChart = null;
@@ -166,7 +194,6 @@
   }
   function resizeCharts() { [chart, xpChart, weekChart].forEach(c => { if (c) c.resize(); }); }
 
-  // ---------- Activité : chiffres clés, courbe d'XP, XP par stat et par semaine, carte de régularité ----------
   function chartAxes(stacked) {
     const tick = { color: cssVar("--label2"), font: { size: 11 } };
     return {
@@ -174,10 +201,9 @@
       y: { stacked: stacked, beginAtZero: true, grid: { color: cssVar("--sep") }, border: { display: false }, ticks: Object.assign({ maxTicksLimit: 4 }, tick) }
     };
   }
-  const reducedMotion = () => window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   function renderXpChart() {
-    if (typeof Chart === "undefined") return;
+    if (typeof Chart === "undefined" || !$("chart-xp")) return;
     const list = RPG.dayList(30);
     const labels = list.map(d => shortDate(d.day)), data = list.map(d => d.xp);
     $("chart-xp").setAttribute("aria-label", "Courbe d'XP sur 30 jours : " + data.reduce((a, b) => a + b, 0) + " XP au total");
@@ -210,9 +236,9 @@
   }
 
   function renderWeekChart() {
-    if (typeof Chart === "undefined") return;
+    if (typeof Chart === "undefined" || !$("chart-week")) return;
     const weeks = RPG.weekly(8);
-    const labels = weeks.map(w => Number(w.weekKey.slice(8)) + "/" + Number(w.weekKey.slice(5, 7)));   // « 9/11 » : tient sans pivoter
+    const labels = weeks.map(w => Number(w.weekKey.slice(8)) + "/" + Number(w.weekKey.slice(5, 7)));
     const sets = RPG.STATS.map(d => ({ label: d.label, data: weeks.map(w => w.byStat[d.id]), backgroundColor: cssVar("--c-" + d.id), borderRadius: 4, borderSkipped: false, stack: "s" }));
     if (weeks.some(w => w.other > 0)) sets.push({ label: "Autres", data: weeks.map(w => w.other), backgroundColor: cssVar("--label3"), borderRadius: 4, borderSkipped: false, stack: "s" });
     const leg = $("week-legend");
@@ -242,6 +268,7 @@
 
   function renderHeat() {
     const box = $("heat");
+    if (!box) return;
     box.textContent = "";
     const cells = RPG.heatmap(12);
     cells.forEach(c => {
@@ -269,26 +296,50 @@
   }
 
   function setTheme(t) {
-    root.classList.add("theme-anim");                 // fondu des couleurs pendant 0,45 s
+    root.classList.add("theme-anim");
     setTimeout(() => root.classList.remove("theme-anim"), 450);
     applyTheme(t);
     store(THEME_KEY, t);
     setTimeout(rebuildRadar, 30);
   }
 
-  // ---------- Écran Héros + fiche du joueur (barre latérale PC) ----------
+  // ---------- Héros ----------
+  let heroView = "overview";
+  function setHeroView(view) {
+    const valid = ["overview", "arena", "activity"];
+    heroView = valid.indexOf(view) >= 0 ? view : "overview";
+    valid.forEach(v => {
+      const pane = $("hero-pane-" + v);
+      if (pane) pane.hidden = v !== heroView;
+    });
+    document.querySelectorAll("#hero-subtabs button").forEach(b => {
+      const on = b.dataset.hview === heroView;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", String(on));
+    });
+    if (window.scrollY > 40) resetScroll();
+    if (heroView === "overview" || heroView === "activity") {
+      setTimeout(resizeCharts, 40);
+    }
+    if (RPG.state) renderHidebar(RPG.state);
+  }
+
   function renderHero(s) {
     const info = RPG.levelInfo(s.player.xp);
     const klass = RPG.classOf(s);
     const title = RPG.titleFor(info.level);
     const label = klass ? klass.label + " · " + title : title;
     const hpRatio = s.player.hp / s.player.maxHp;
+    const gold = s.player.gold || 0;
 
     $("p-name").textContent = s.player.name;
     $("q-greet-name").textContent = s.player.name;
     $("p-class").textContent = label;
     $("p-level").textContent = info.level;
     $("p-xp").textContent = info.into + "/" + info.need;
+    if ($("p-gold")) $("p-gold").textContent = gold;
+    if ($("hg-gold-val")) $("hg-gold-val").textContent = gold;
+    if ($("shop-gold-val")) $("shop-gold-val").textContent = gold + " Or";
     $("p-hp").textContent = s.player.hp;
     $("p-maxhp").textContent = s.player.maxHp;
     $("xp-ring").style.strokeDashoffset = 100 - Math.round(info.pct * 100);
@@ -309,11 +360,19 @@
       $("p-badge").className = "badge r-" + badge.rarity;
     }
     $("p-streak").textContent = "Série : " + RPG.streak() + " · Record : " + (s.player.bestStreak || 0);
-    const look = { skin: s.player.avatar.skin, hair: s.player.avatar.hair, color: s.player.avatar.color, classId: klass ? klass.id : null, level: info.level };
+    const look = {
+      skin: s.player.avatar.skin,
+      hair: s.player.avatar.hair,
+      color: s.player.avatar.color,
+      classId: klass ? klass.id : null,
+      level: info.level,
+      cosmetics: s.player.cosmetics
+    };
     const avSvg = Avatar.svg(look);
     $("p-avatar").innerHTML = avSvg;
     $("hud-avatar").innerHTML = avSvg;
     if ($("hg-chip-av")) $("hg-chip-av").innerHTML = avSvg;
+    applySkin((s.player.cosmetics && s.player.cosmetics.themeSkin) || "studio");
     renderRadar(s);
     renderActivity(s);
 
@@ -340,8 +399,7 @@
   }
 
   // ---------- Écran Quêtes ----------
-  let popId = null;      // quête qu'on vient de cocher : seule elle joue l'animation
-  let bossHit = false;   // le boss vient d'encaisser un coup : il tremble
+  let popId = null, bossHit = false;
   let questFilter = "all", questSearch = "", questStat = "all";
 
   function renderQuests(s) {
@@ -349,14 +407,30 @@
     const d = new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
     $("q-date").textContent = d.charAt(0).toUpperCase() + d.slice(1);
 
+    if ($("q-quota")) {
+      const payOn = paymentsEnabled();
+      $("q-quota").hidden = !payOn;
+      if (payOn) {
+        const count = RPG.activeQuestCount(s);
+        $("q-quota").textContent = isProUser() ? "Pro · Illimité" : count + "/" + RPG.FREE_QUEST_LIMIT;
+        $("q-quota").classList.toggle("pro", isProUser());
+      }
+    }
+
     const qTerm = questSearch.trim().toLowerCase();
-    const visible = s.quests.filter(q => {
+    const activeQuests = (s.quests || []).filter(q => !q.archived);
+    const visible = activeQuests.filter(q => {
+      const scheduled = RPG.isQuestScheduledFor(q, day);
       const done = RPG.isDone(q, day);
-      if (questFilter === "todo" && done) return false;
+      if (questFilter === "todo" && (!scheduled || done)) return false;
       if (questFilter === "done" && !done) return false;
       if (questStat !== "all" && q.stat !== questStat) return false;
       if (qTerm && q.title.toLowerCase().indexOf(qTerm) === -1) return false;
       return true;
+    }).sort((a, b) => {
+      const sa = RPG.isQuestScheduledFor(a, day) ? 0 : 1;
+      const sb = RPG.isQuestScheduledFor(b, day) ? 0 : 1;
+      return sa - sb;
     });
 
     const list = $("quest-list");
@@ -374,15 +448,16 @@
       createBtn.append(plus, pill);
       createLi.appendChild(createBtn);
       list.appendChild(createLi);
-    } else if (visible.length) {                      // en-tête du tableau (visible sur PC en mode liste)
+    } else if (visible.length) {
       const head = el("li", "qhead");
       head.setAttribute("aria-hidden", "true");
-      ["", "Quête", "Stat", "Difficulté", "XP", ""].forEach(t => head.appendChild(el("span", "", t)));
+      ["", "Quête", "Stat", "Rythme", "Gain", ""].forEach(t => head.appendChild(el("span", "", t)));
       list.appendChild(head);
     }
     visible.forEach(q => {
       const done = RPG.isDone(q, day);
-      const li = el("li", "quest" + (done ? " done" : "") + (q.id === popId ? " pop" : ""));
+      const scheduled = RPG.isQuestScheduledFor(q, day);
+      const li = el("li", "quest" + (done ? " done" : "") + (!scheduled ? " offday" : "") + (q.id === popId ? " pop" : ""));
       li.dataset.id = q.id;
       li.style.setProperty("--c", statVar(q.stat));
 
@@ -393,29 +468,40 @@
       chk.setAttribute("aria-label", (done ? "Annuler : " : "Terminer : ") + q.title);
 
       const xp = done ? q.done[day].xp : RPG.xpPreview(q);
+      const gold = done && q.done[day].gold !== undefined ? q.done[day].gold : RPG.goldPreview(q);
+      const recLabel = RPG.recurrenceLabel(q);
       const diff = RPG.diffOf(q.difficulty).label;
       const body = el("div", "qbody");
       body.dataset.act = "edit";
-      body.append(el("span", "qtitle", q.title), el("span", "qmeta", statLabel(q.stat) + " · " + diff + " · +" + xp + " XP"));
+      const metaParts = [statLabel(q.stat), diff, recLabel, "+" + xp + " XP · +" + gold + " Or"];
+      if (!scheduled && !done) metaParts.push("Hors jour");
+      body.append(el("span", "qtitle", q.title), el("span", "qmeta", metaParts.join(" · ")));
 
       const edit = el("button", "edit");
       edit.type = "button";
       edit.dataset.act = "edit";
       edit.setAttribute("aria-label", "Modifier la quête : " + q.title);
 
-      li.append(chk, body, el("span", "qstat", statLabel(q.stat)), el("span", "qdiff", diff), el("span", "qxp", "+" + xp), edit);
+      li.append(
+        chk,
+        body,
+        el("span", "qstat", statLabel(q.stat)),
+        el("span", "qdiff", scheduled ? recLabel : "Repos · " + recLabel),
+        el("span", "qxp", "+" + xp + " · " + gold + " Or"),
+        edit
+      );
       list.appendChild(li);
     });
     popId = null;
 
     const p = RPG.todayProgress();
     const pct = p.total ? Math.round(100 * p.done / p.total) : 0;
-    $("q-progress").textContent = p.total ? p.done + "/" + p.total + " quêtes faites aujourd'hui" : "Aucune quête pour l'instant";
+    $("q-progress").textContent = p.total ? p.done + "/" + p.total + " quêtes faites aujourd'hui" : "Aucune quête prévue aujourd'hui";
     $("q-pct").textContent = pct + "%";
     $("q-ring").style.strokeDashoffset = 100 - pct;
-    $("q-toolbar").hidden = p.total === 0;
-    $("q-empty").hidden = p.total > 0;
-    $("q-filter-empty").hidden = !(p.total > 0 && visible.length === 0);
+    $("q-toolbar").hidden = activeQuests.length === 0;
+    $("q-empty").hidden = activeQuests.length > 0;
+    $("q-filter-empty").hidden = !(activeQuests.length > 0 && visible.length === 0);
     list.hidden = visible.length === 0;
 
     const streak = RPG.streak();
@@ -428,7 +514,7 @@
     $("c-hp").className = "tile-v" + (tired ? " warn" : "");
     $("c-hp-sub").textContent = tired ? "XP ÷2 : termine des quêtes pour te soigner" : "points de vie";
     setBar($("c-hp-bar"), s.player.hp / s.player.maxHp);
-    $("q-sub").textContent = !p.total ? "Crée ta première quête" : p.done === p.total ? "Journée terminée !" : "Encore " + (p.total - p.done) + " à faire";
+    $("q-sub").textContent = !p.total ? "Crée ou planifie une quête" : p.done === p.total ? "Journée parfaite ! +15 Or" : "Encore " + (p.total - p.done) + " à faire";
     renderBoss(s);
   }
 
@@ -449,13 +535,13 @@
     $("b-line").textContent = b.line || "";
     setBar($("b-fill"), b.hp / b.maxHp);
     card.classList.toggle("defeated", b.defeated);
-    $("b-hp").textContent = b.defeated ? "Vaincu · +" + b.rewardXP + " XP gagnés" : b.hp + "/" + b.maxHp + " PV";
+    $("b-hp").textContent = b.defeated ? "Vaincu · +" + b.rewardXP + " XP · +" + (b.rewardGold || 0) + " Or" : b.hp + "/" + b.maxHp + " PV";
     const left = RPG.daysLeftInWeek(RPG.todayKey());
     $("b-days").textContent = b.defeated ? "Victoire" : (left <= 1 ? "Dernier jour" : left + " jours");
     if (bossHit) {
       bossHit = false;
       card.classList.remove("hit");
-      void card.offsetWidth;                       // relance l'animation
+      void card.offsetWidth;
       card.classList.add("hit");
     }
   }
@@ -489,7 +575,155 @@
       : "Aucun boss terminé pour l'instant. Le boss de la semaine apparaît dans l'onglet Quêtes.";
   }
 
-  // ---------- Écran Talents ----------
+  // ---------- Boutique & Packs ----------
+  let cosFilter = "all";
+  function renderBoutique(s) {
+    if (!$("rw-list")) return;
+    const gold = s.player.gold || 0;
+    if ($("shop-gold-val")) $("shop-gold-val").textContent = gold + " Or";
+
+    // Idées rapides
+    const presets = $("rw-presets");
+    presets.textContent = "";
+    const existingRwTitles = (s.shopRewards || []).map(r => r.title.toLowerCase());
+    (RPG.PRESET_REWARDS || []).forEach(pr => {
+      const already = existingRwTitles.indexOf(pr.title.toLowerCase()) !== -1;
+      const b = el("button", "rw-preset-chip" + (already ? " added" : ""), (already ? "✓ " : "+ ") + pr.title + " · " + pr.cost + " Or");
+      b.type = "button";
+      b.disabled = already;
+      b.addEventListener("click", () => {
+        try {
+          RPG.addReward(pr);
+          toast("Récompense ajoutée à ta boutique !");
+        } catch (err) { toast(err.message); }
+      });
+      presets.appendChild(b);
+    });
+
+    // Récompenses personnalisées
+    const rwList = $("rw-list");
+    rwList.textContent = "";
+    const rewards = s.shopRewards || [];
+    $("rw-empty").hidden = rewards.length > 0;
+    rewards.forEach(rw => {
+      const canBuy = gold >= rw.cost;
+      const li = el("li", "card rw-card");
+      const top = el("div", "rw-top");
+      const ico = el("span", "rw-ico");
+      ico.innerHTML = svg(ITEM_ICONS[rw.icon] || ITEM_ICONS.star);
+      const info = el("div", "rw-info");
+      info.append(el("b", "rw-title", rw.title));
+      if (rw.note) info.append(el("small", "rw-note", rw.note));
+      const del = el("button", "rw-del", "×");
+      del.type = "button";
+      del.title = "Supprimer cette récompense";
+      del.setAttribute("aria-label", "Supprimer " + rw.title);
+      del.addEventListener("click", () => {
+        RPG.deleteReward(rw.id);
+        toast("Récompense supprimée.");
+      });
+      top.append(ico, info, del);
+
+      const foot = el("div", "rw-foot");
+      const meta = el("span", "rw-count", rw.redeemedCount > 0 ? "Utilisée " + rw.redeemedCount + "×" : "Prête");
+      const buyBtn = el("button", "rw-buy" + (canBuy ? "" : " off"), "Échanger · " + rw.cost + " Or");
+      buyBtn.type = "button";
+      buyBtn.addEventListener("click", () => {
+        try {
+          const out = RPG.redeemReward(rw.id);
+          FX.sound("unlock");
+          FX.burst(innerWidth / 2, innerHeight * 0.35, { count: 45, power: 8, angle: -Math.PI / 2, spread: Math.PI });
+          toast("Récompense débloquée : " + out.title + " (−" + out.cost + " Or)");
+        } catch (err) {
+          toast(err.message);
+        }
+      });
+      foot.append(meta, buyBtn);
+      li.append(top, foot);
+      rwList.appendChild(li);
+    });
+
+    // Cosmétiques & Thèmes Studio
+    const cosGrid = $("cos-grid");
+    cosGrid.textContent = "";
+    const slotLabels = { frame: "Cadre avatar", acc: "Accessoire", themeSkin: "Thème Studio" };
+    const equipped = s.player.cosmetics || {};
+    const payOn = paymentsEnabled();
+    const proAccess = hasProAccess();
+    (RPG.COSMETICS || []).filter(c => cosFilter === "all" || c.slot === cosFilter).forEach(c => {
+      const unlocked = RPG.hasCosmetic(c.id, s);
+      const isEq = equipped[c.slot] === c.id;
+      const lockedByPro = Boolean(payOn && c.proOnly && !proAccess);
+      const li = el("li", "card cos-card" + (isEq ? " equipped" : "") + (unlocked ? " owned" : ""));
+      const head = el("div", "cos-head");
+      const swatch = el("span", "cos-swatch");
+      swatch.style.setProperty("--sw", c.preview);
+      const meta = el("div", "cos-meta");
+      meta.append(el("span", "cos-slot", slotLabels[c.slot] || c.slot), el("b", "cos-name", c.name));
+      head.append(swatch, meta);
+      if (payOn && c.proOnly) head.appendChild(el("span", "rar r-legendary", "Pro"));
+
+      const desc = el("p", "cos-desc", c.desc);
+      const btn = el("button", "cos-btn" + (isEq ? " on" : ""),
+        lockedByPro ? "Réservé Pro" : isEq ? "Équipé (retirer)" : unlocked ? "Équiper" : "Débloquer · " + c.cost + " Or");
+      btn.type = "button";
+      btn.addEventListener("click", () => {
+        try {
+          const r = RPG.buyOrEquipCosmetic(c.id, proAccess);
+          if (r.bought) {
+            FX.sound("unlock");
+            toast(c.name + " débloqué et équipé !");
+          } else {
+            toast(r.equipped ? c.name + " équipé !" : c.name + " retiré.");
+          }
+        } catch (err) {
+          toast(err.message);
+          if (err.code === "PRO_REQUIRED" && payOn) openProModal();
+        }
+      });
+      li.append(head, desc, btn);
+      cosGrid.appendChild(li);
+    });
+
+    // Packs de défis guidés
+    const packsGrid = $("packs-grid");
+    packsGrid.textContent = "";
+    const existingQ = new Set((s.quests || []).map(q => q.title));
+    (RPG.CHALLENGE_PACKS || []).forEach(pack => {
+      const li = el("li", "card pack-card");
+      const head = el("div", "pack-head");
+      head.append(el("b", "pack-name", pack.name));
+      if (payOn) {
+        head.appendChild(el("span", "rar " + (pack.proOnly ? "r-legendary" : "r-rare"), pack.proOnly ? "Pro" : "Gratuit"));
+      } else {
+        head.appendChild(el("span", "rar r-rare", pack.quests.length + " quêtes"));
+      }
+      const desc = el("p", "pack-desc", pack.desc);
+      const qPreview = el("ul", "pack-qlist");
+      let allAdded = true;
+      pack.quests.forEach(pq => {
+        if (!existingQ.has(pq.title)) allAdded = false;
+        qPreview.appendChild(el("li", "", pq.title + " · " + statLabel(pq.stat)));
+      });
+      const btn = el("button", "pack-btn" + (allAdded ? " done" : ""),
+        allAdded ? "Déjà ajouté" : (payOn && pack.proOnly && !proAccess) ? "Débloquer avec Pro" : "Ajouter ces 3 quêtes");
+      btn.type = "button";
+      btn.disabled = allAdded;
+      btn.addEventListener("click", () => {
+        try {
+          const out = RPG.addChallengePack(pack.id, proAccess);
+          toast(out.added > 0 ? out.added + " quêtes ajoutées depuis « " + pack.name + " » !" : "Ces quêtes sont déjà actives.");
+        } catch (err) {
+          toast(err.message);
+          if ((err.code === "PRO_REQUIRED" || err.code === "FREE_LIMIT_QUESTS") && payOn) openProModal();
+        }
+      });
+      li.append(head, desc, qPreview, btn);
+      packsGrid.appendChild(li);
+    });
+  }
+
+  // ---------- Talents ----------
   let talentFilter = "all";
   function renderTalents(s) {
     const tree = $("tree");
@@ -508,14 +742,12 @@
       if (!matching.length) return;
       const group = el("section", "tgroup card");
       group.style.setProperty("--c", statVar(def.id));
-
       const head = el("div", "tgroup-head");
       const ico = el("span", "stat-ico");
       ico.innerHTML = svg(ICONS[def.id] || "");
       const ttl = el("div");
       ttl.append(el("p", "tgroup-name", def.label), el("p", "tgroup-lvl", "Niveau " + lvl));
       head.append(ico, ttl);
-
       const chain = el("ol", "tchain");
       matching.forEach(t => {
         const on = lvl >= t.level;
@@ -524,11 +756,7 @@
         const node = el("span", "t-node");
         node.innerHTML = svg(on ? (ICONS[def.id] || "") : LOCK);
         const body = el("div", "t-body");
-        body.append(
-          el("p", "t-name", t.name),
-          el("p", "t-desc", t.desc),
-          el("p", "t-req", on ? "Débloqué" : "Niveau " + t.level + " requis")
-        );
+        body.append(el("p", "t-name", t.name), el("p", "t-desc", t.desc), el("p", "t-req", on ? "Débloqué" : "Niveau " + t.level + " requis"));
         li.append(node, body);
         chain.appendChild(li);
       });
@@ -536,15 +764,14 @@
       tree.appendChild(group);
     });
     $("t-count").textContent = unlocked + " talent" + (unlocked > 1 ? "s" : "") + " débloqué" + (unlocked > 1 ? "s" : "") + " sur " + RPG.TALENTS.length;
-
     const lines = RPG.fxLines(RPG.talentFx());
     const fl = $("fx-list");
     fl.textContent = "";
     lines.forEach(t => fl.appendChild(el("li", "", t)));
-    $("fx-empty").textContent = lines.length ? "" : "Aucun bonus pour l'instant : monte une stat au niveau 3 pour débloquer ton premier talent.";
+    $("fx-empty").textContent = lines.length ? "" : "Aucun bonus pour l'instant : monte une stat au niveau 2 pour débloquer ton premier talent.";
   }
 
-  // ---------- Effets de fête : XP qui s'envole, confettis, cartes de célébration, sons ----------
+  // ---------- Célébrations ----------
   function popEl(node) {
     if (!node) return;
     node.classList.remove("pop");
@@ -556,15 +783,14 @@
     const x = pos ? pos.x : innerWidth / 2, y = pos ? pos.y : innerHeight / 2;
     const boss = r.boss, bc = $("boss-card");
 
-    // son : le plus important gagne
     if (boss && boss.defeated) FX.sound("boss");
     else if (r.playerUp > 0) FX.sound("levelup");
     else if ((r.achievements && r.achievements.length) || (r.talents && r.talents.length)) FX.sound("unlock");
     else FX.sound("check");
     if (boss && boss.dmg > 0 && !boss.defeated) setTimeout(() => FX.sound("hit"), 110);
 
-    // XP qui s'envole, petite gerbe, anneau qui pulse
-    FX.floatText("+" + r.amount + " XP", x, y - 6, cssVar("--c-" + r.statId));
+    const totalGold = (r.gold || 0) + (r.perfectGold || 0);
+    FX.floatText("+" + r.amount + " XP · +" + totalGold + " Or", x, y - 6, cssVar("--c-" + r.statId));
     FX.burst(x, y, { count: 14, power: 5, angle: -Math.PI / 2, spread: Math.PI * 0.8 });
     if (FX.isFx() && !FX.reduced()) popEl(document.querySelector(".t-progress .ring-wrap"));
     if (boss && boss.dmg > 0 && bc && !bc.hidden) {
@@ -572,10 +798,9 @@
       setTimeout(() => FX.floatText("−" + boss.dmg + " PV", bb.left + bb.width / 2, bb.top + 24, cssVar("--red")), 140);
     }
 
-    // cartes de célébration, dans l'ordre d'importance
     const cards = [];
     if (r.playerUp > 0) cards.push({ kind: "level", k: "Niveau supérieur", big: String(r.playerLevel), sub: RPG.titleFor(r.playerLevel), icon: svg(ITEM_ICONS.crown) });
-    if (boss && boss.defeated) cards.push({ kind: "boss", k: "Boss vaincu", big: RPG.state.boss.name, sub: "+" + boss.reward + " XP" + (boss.loot ? " · " + boss.loot.name : ""), icon: svg(ITEM_ICONS.trophy) });
+    if (boss && boss.defeated) cards.push({ kind: "boss", k: "Boss vaincu", big: RPG.state.boss.name, sub: "+" + boss.reward + " XP · +" + (boss.gold || 0) + " Or", icon: svg(ITEM_ICONS.trophy) });
     if (r.classChanged) cards.push({ kind: "class", k: "Nouvelle classe", big: r.classChanged.label, sub: r.classChanged.desc, icon: svg(ICONS[r.classChanged.stat]) });
     (r.talents || []).forEach(t => cards.push({ kind: "talent", k: "Talent débloqué", big: t.name, sub: t.desc, icon: svg(ICONS[t.stat]) }));
     (r.achievements || []).forEach(a => cards.push({ kind: "ach", rarity: a.rarity, k: "Succès débloqué", big: a.name, sub: "Objet : " + a.item.name, icon: svg(ITEM_ICONS[a.item.icon] || ITEM_ICONS.star) }));
@@ -586,7 +811,6 @@
     }
     cards.forEach(c => FX.celebrate(c));
 
-    // gros confettis
     if (r.playerUp > 0) {
       FX.burst(innerWidth / 2, 70, { count: 110, power: 10, angle: Math.PI / 2, spread: Math.PI * 1.2 });
       if (navigator.vibrate && !FX.reduced()) navigator.vibrate([20, 40, 20]);
@@ -599,7 +823,7 @@
     }
   }
 
-  // ---------- Écran Succès : collection, inventaire, liste par catégorie ----------
+  // ---------- Succès ----------
   const RANK = { common: 0, rare: 1, epic: 2, legendary: 3 };
   const rarLabel = id => RPG.RARITIES.find(r => r.id === id).label;
   function shortDate(key) {
@@ -618,7 +842,6 @@
     $("a-big").textContent = got + "/" + total + " succès";
     $("a-sub").textContent = items + (items > 1 ? " objets" : " objet") + " dans l'inventaire";
 
-    // inventaire (les plus rares d'abord)
     const grid = $("loot-grid");
     grid.textContent = "";
     s.loot.map(l => ({ l: l, def: RPG.itemDef(l.id) })).filter(x => x.def)
@@ -628,15 +851,13 @@
         const ico = el("span", "ico");
         ico.innerHTML = svg(ITEM_ICONS[x.def.icon] || ITEM_ICONS.star);
         li.append(ico, el("p", "item-name", x.def.name), el("p", "item-from", x.def.from));
-        const r = el("span", "rar", rarLabel(x.def.rarity));
-        li.appendChild(r);
+        li.appendChild(el("span", "rar", rarLabel(x.def.rarity)));
         if (x.l.count > 1) li.appendChild(el("span", "item-count", "×" + x.l.count));
         grid.appendChild(li);
       });
     grid.hidden = s.loot.length === 0;
     $("loot-empty").textContent = s.loot.length ? "" : "Aucun objet pour l'instant : débloque un succès ou vaincs un boss pour en gagner.";
 
-    // succès par catégorie
     const main = $("a-main");
     main.textContent = "";
     RPG.ACH_CATEGORIES.forEach(cat => {
@@ -686,7 +907,7 @@
     }
   }
 
-  // ---------- Mon personnage (Réglages) ----------
+  // ---------- Mon personnage & Réglages ----------
   function buildAvatarForm() {
     const sw = (name, i, color, label) => {
       const l = el("label", "sw"), r = el("input"), s = el("span");
@@ -712,14 +933,17 @@
 
   function renderAvatarSettings(s) {
     const a = s.player.avatar, klass = RPG.classOf(s), lvl = RPG.levelInfo(s.player.xp).level;
-    $("av-preview").innerHTML = Avatar.svg({ skin: a.skin, hair: a.hair, color: a.color, classId: klass ? klass.id : null, level: lvl });
+    $("av-preview").innerHTML = Avatar.svg({
+      skin: a.skin, hair: a.hair, color: a.color,
+      classId: klass ? klass.id : null, level: lvl, cosmetics: s.player.cosmetics
+    });
     [["av-skin", a.skin], ["av-hair", a.hair], ["av-color", a.color]].forEach(p => {
       const i = document.querySelector('#avatar-box input[name="' + p[0] + '"][value="' + p[1] + '"]');
       if (i) i.checked = true;
     });
     if ($("av-hair-seg").firstChild && $("av-hair-seg").querySelector(".thumb")) syncSeg($("av-hair-seg"));
     $("av-note").textContent = (klass ? "Classe actuelle : " + klass.label + ". " : "Pas encore de classe. ") +
-      "Ta classe change la tenue et l'accessoire de ton personnage. Son cadre évolue avec ton niveau : argent dès le niveau 5, or dès 10, dégradé dès 20.";
+      "Débloque des cadres et accessoires dans la Boutique avec ton Or.";
   }
 
   function renderSettings(s) {
@@ -727,9 +951,299 @@
     if (document.activeElement !== $("in-name")) $("in-name").value = s.player.name;
   }
 
-  let shownDay = null;
-  let saveWarned = false;
+  // ---------- Hidebar contextuelle (PC) ----------
+  let activeScreen = "quetes";
+  function setHidebar(open) {
+    if (open) root.dataset.hidebar = "open";
+    else delete root.dataset.hidebar;
+    store(HIDEBAR_KEY, open ? "open" : "closed");
+    setTimeout(resizeCharts, 220);
+  }
+  function toggleHidebar() { setHidebar(root.dataset.hidebar !== "open"); }
 
+  function renderHidebar(s) {
+    const body = $("hb-body"), titleEl = $("hb-title"), kEl = $("hb-k");
+    if (!body || !s) return;
+    body.textContent = "";
+
+    const statBtn = (label, val, onClick, accent) => {
+      const b = el("button", "hb-item" + (accent ? " accent" : ""));
+      b.type = "button";
+      b.append(el("span", "", label), el("strong", "num", val));
+      b.addEventListener("click", onClick);
+      return b;
+    };
+
+    if (activeScreen === "quetes") {
+      kEl.textContent = "Poste de quête";
+      titleEl.textContent = "Quêtes du jour";
+      const p = RPG.todayProgress();
+      const left = Math.max(0, p.total - p.done);
+      body.appendChild(statBtn("Progression", p.done + "/" + p.total, () => {}, true));
+      body.appendChild(statBtn("Or en poche", (s.player.gold || 0) + " Or", () => { location.hash = "#boutique"; }));
+      body.appendChild(statBtn("Nouvelle quête", "+", () => openDialog(null)));
+      body.appendChild(statBtn("Coach IA Gemini", paymentsEnabled() ? (isProUser() ? "Prêt" : "Pro") : (cloudStatus.user ? "Prêt" : "Google"), () => openAiModal()));
+      if (s.boss) {
+        const bcard = el("div", "hb-mini-card");
+        bcard.append(el("small", "", "Boss hebdomadaire"), el("b", "", s.boss.name), el("span", "num", s.boss.defeated ? "Vaincu !" : s.boss.hp + " / " + s.boss.maxHp + " PV"));
+        body.appendChild(bcard);
+      }
+      if (left > 0) body.appendChild(el("p", "hb-tip", "Termine toutes tes quêtes du jour pour gagner +15 Or bonus."));
+    } else if (activeScreen === "boutique") {
+      kEl.textContent = "Économie";
+      titleEl.textContent = "Boutique & Défis";
+      body.appendChild(statBtn("Solde disponible", (s.player.gold || 0) + " Or", () => {}, true));
+      body.appendChild(statBtn("Récompenses actives", String((s.shopRewards || []).length), () => {}));
+      body.appendChild(statBtn("Cosmétiques", (s.player.unlockedCosmetics || []).length + "/" + RPG.COSMETICS.length, () => {}));
+      body.appendChild(statBtn("Retour aux quêtes", "→", () => { location.hash = "#quetes"; }));
+    } else if (activeScreen === "perso") {
+      kEl.textContent = "Personnage";
+      titleEl.textContent = s.player.name;
+      body.appendChild(statBtn("Vue d'ensemble", heroView === "overview" ? "Actif" : "Voir", () => setHeroView("overview"), heroView === "overview"));
+      body.appendChild(statBtn("Arène & Boss", heroView === "arena" ? "Actif" : "Voir", () => setHeroView("arena"), heroView === "arena"));
+      body.appendChild(statBtn("Activité & Graphes", heroView === "activity" ? "Actif" : "Voir", () => setHeroView("activity"), heroView === "activity"));
+      body.appendChild(statBtn("Succès & Trophées", (s.achievements || []).length + "/" + RPG.ACHIEVEMENTS.length, () => { location.hash = "#succes"; }));
+    } else if (activeScreen === "talents") {
+      kEl.textContent = "Maîtrise";
+      titleEl.textContent = "Talents";
+      const fxCount = RPG.fxLines(RPG.talentFx()).length;
+      body.appendChild(statBtn("Bonus actifs", String(fxCount), () => {}, true));
+      body.appendChild(statBtn("Tous", talentFilter === "all" ? "✓" : "", () => { talentFilter = "all"; renderTalents(s); }));
+      body.appendChild(statBtn("Débloqués", talentFilter === "on" ? "✓" : "", () => { talentFilter = "on"; renderTalents(s); }));
+    } else if (activeScreen === "succes") {
+      kEl.textContent = "Collection";
+      titleEl.textContent = "Succès & Objets";
+      body.appendChild(statBtn("Succès", s.achievements.length + "/" + RPG.ACHIEVEMENTS.length, () => {}, true));
+      body.appendChild(statBtn("Objets", String(s.loot.reduce((n, l) => n + l.count, 0)), () => {}));
+    } else {
+      kEl.textContent = "Paramètres";
+      titleEl.textContent = "Réglages";
+      body.appendChild(statBtn("Compte Cloud", cloudStatus.user ? "Connecté" : "Local", () => { if (!cloudStatus.user && window.Cloud) Cloud.signInWithGoogle().catch(e => toast(e.message)); }, Boolean(cloudStatus.user)));
+      body.appendChild(statBtn("Exporter JSON", "↓", () => { RPG.exportJSON(); toast("Sauvegarde exportée."); }));
+    }
+
+    // Carte d'état abonnement / synchronisation en pied de Hidebar
+    if ($("hb-plan-name")) {
+      const payOn = paymentsEnabled();
+      const pro = isProUser();
+      const syncLabels = { local: "Mode local", syncing: "Sync…", synced: "Cloud synchronisé", offline: "Hors-ligne", error: "Erreur sync", conflict: "Choix requis" };
+      const qCount = RPG.activeQuestCount(s);
+      $("hb-sync-dot").dataset.state = cloudStatus.syncStatus || "local";
+      if (!payOn) {
+        $("hb-plan-name").textContent = cloudStatus.user ? "Compte Google" : "Sauvegarde locale";
+        $("hb-plan-sub").textContent = (syncLabels[cloudStatus.syncStatus] || "Local") + " · " + qCount + (qCount > 1 ? " quêtes" : " quête");
+        $("hb-plan-btn").textContent = cloudStatus.user ? "Ouvrir Coach IA" : "Connecter Google";
+      } else {
+        $("hb-plan-name").textContent = pro ? (cloudStatus.account.plan === "pro_trial" ? "Essai Pro (" + cloudStatus.trialDaysLeft + " j)" : "Life RPG Pro") : "Aventurier";
+        $("hb-plan-sub").textContent = (syncLabels[cloudStatus.syncStatus] || "Local") + (pro ? " · Illimité" : " · " + qCount + "/" + RPG.FREE_QUEST_LIMIT + " quêtes");
+        $("hb-plan-btn").textContent = pro ? "Ouvrir Coach IA" : "Passer à Life RPG Pro";
+      }
+    }
+  }
+
+  // ---------- Cloud, Pass Pro Gabon & Admin ----------
+  let lastAdminListUid = "";
+  async function refreshAdminCodeList() {
+    const listEl = $("admin-code-list");
+    if (!listEl || !window.Cloud || !cloudStatus.isAdmin) return;
+    listEl.textContent = "";
+    try {
+      const items = await Cloud.listProCodes();
+      if (!items.length) {
+        listEl.appendChild(el("li", "admin-code-empty", "Aucun code Pass Pro généré pour l'instant."));
+        return;
+      }
+      items.slice(0, 20).forEach(item => {
+        const li = el("li", "admin-code-item");
+        const info = el("div", "admin-code-info");
+        const durLabel = item.durationDays === 0 ? "À vie" : item.durationDays + " jours";
+        info.append(
+          el("b", "", item.label || "Pass Pro"),
+          el("small", "", durLabel + " · " + (item.status === "used" ? "Utilisé" : "Disponible"))
+        );
+        const actions = el("div", "admin-code-act");
+        actions.appendChild(el("span", "rar " + (item.status === "used" ? "r-common" : "r-rare"), item.status === "used" ? "Utilisé" : "Actif"));
+        if (item.status === "unused") {
+          const rev = el("button", "admin-code-del", "Révoquer");
+          rev.type = "button";
+          rev.addEventListener("click", async () => {
+            try {
+              await Cloud.revokeProCode(item.codeHash || item.id);
+              toast("Code révoqué.");
+              refreshAdminCodeList();
+            } catch (err) { toast(err.message); }
+          });
+          actions.appendChild(rev);
+        }
+        li.append(info, actions);
+        listEl.appendChild(li);
+      });
+    } catch (err) {
+      listEl.appendChild(el("li", "admin-code-empty", "Impossible de charger les codes."));
+    }
+  }
+
+  function renderCloudUI(status) {
+    cloudStatus = status || cloudStatus;
+    const payOn = paymentsEnabled();
+    root.dataset.payments = payOn ? "on" : "off";
+    const signedIn = Boolean(cloudStatus.user);
+    if ($("acct-signed-out")) {
+      $("acct-signed-out").hidden = signedIn;
+      const lastBenefit = $("acct-signed-out").querySelector(".acct-list li:last-child");
+      if (lastBenefit) {
+        lastBenefit.textContent = payOn
+          ? "Accès à l'essai gratuit Life RPG Pro (14 jours) & Coach IA"
+          : "Coach IA Gemini & boutique d'Or inclus avec ton compte";
+      }
+    }
+    if ($("acct-signed-in")) $("acct-signed-in").hidden = !signedIn;
+    if ($("btn-open-pro")) $("btn-open-pro").hidden = !payOn;
+    if ($("rail-pro-btn")) $("rail-pro-btn").hidden = !payOn;
+
+    if (signedIn && cloudStatus.user) {
+      $("acct-name").textContent = cloudStatus.user.displayName || "Aventurier";
+      $("acct-email").textContent = cloudStatus.user.email || "";
+      const av = $("acct-avatar");
+      av.textContent = "";
+      if (cloudStatus.user.photoURL) {
+        const img = document.createElement("img");
+        img.src = cloudStatus.user.photoURL;
+        img.alt = "Photo de profil";
+        img.referrerPolicy = "no-referrer";
+        av.appendChild(img);
+      } else {
+        av.textContent = (cloudStatus.user.displayName || "J").charAt(0).toUpperCase();
+      }
+      const planText = !payOn
+        ? "Compte Google"
+        : isProUser()
+          ? (cloudStatus.account.plan === "pro_trial"
+              ? "Essai Pro · " + cloudStatus.trialDaysLeft + " j"
+              : (cloudStatus.proDaysLeft !== null ? "Pass Pro · " + cloudStatus.proDaysLeft + " j" : "Life RPG Pro"))
+          : "Aventurier · Gratuit";
+      $("acct-plan-badge").textContent = planText;
+      const statusMap = {
+        syncing: "Synchronisation…",
+        synced: "Synchronisé en temps réel",
+        offline: "Hors-ligne (sauvé localement)",
+        error: cloudStatus.lastErrorMsg || "Erreur de synchronisation",
+        conflict: "Choix de fusion en attente"
+      };
+      $("acct-sync-status").textContent = statusMap[cloudStatus.syncStatus] || "Connecté";
+      $("acct-sync-status").dataset.state = cloudStatus.syncStatus;
+    }
+
+    // Panneau créateur Pass Pro (visible uniquement si paiements activés et administrateur vérifié)
+    if ($("admin-pro-wrap")) {
+      const showAdmin = Boolean(payOn && signedIn && cloudStatus.isAdmin);
+      $("admin-pro-wrap").hidden = !showAdmin;
+      if (showAdmin) {
+        if ($("btn-admin-self-pro")) {
+          const selfPro = cloudStatus.account && cloudStatus.account.plan === "pro";
+          $("btn-admin-self-pro").textContent = selfPro ? "Repasser en Gratuit" : "Activer Pro";
+        }
+        if (cloudStatus.user && lastAdminListUid !== cloudStatus.user.uid) {
+          lastAdminListUid = cloudStatus.user.uid;
+          refreshAdminCodeList();
+        }
+      } else {
+        lastAdminListUid = "";
+      }
+    }
+
+    // Configuration publique paiements (masquée si PAYMENTS_ENABLED = false)
+    const pub = payOn ? (cloudStatus.publicConfig || {}) : {};
+    if ($("pro-price-pill")) {
+      const priceLabel = typeof pub.priceLabel === "string" ? pub.priceLabel.trim() : "";
+      $("pro-price-pill").hidden = !priceLabel;
+      $("pro-price-pill").textContent = priceLabel;
+    }
+    if ($("btn-checkout-pro")) {
+      const url = payOn ? safeHttpsUrl(pub.checkoutUrl) : "";
+      $("btn-checkout-pro").hidden = !url;
+      if (url) $("btn-checkout-pro").href = url;
+    }
+    if ($("pro-momo-nums")) {
+      const nums = $("pro-momo-nums");
+      nums.textContent = "";
+      if (payOn && pub.momoAirtel) {
+        const chip = el("span", "pro-momo-chip");
+        chip.append(el("small", "", "Airtel Money"), el("b", "num", pub.momoAirtel));
+        nums.appendChild(chip);
+      }
+      if (payOn && pub.momoMoov) {
+        const chip = el("span", "pro-momo-chip");
+        chip.append(el("small", "", "Moov Money"), el("b", "num", pub.momoMoov));
+        nums.appendChild(chip);
+      }
+      nums.hidden = nums.childNodes.length === 0;
+    }
+    if ($("btn-pro-contact")) {
+      const contactUrl = payOn ? safeHttpsUrl(pub.contactUrl) : "";
+      $("btn-pro-contact").hidden = !contactUrl;
+      if (contactUrl) $("btn-pro-contact").href = contactUrl;
+    }
+    if ($("pro-momo-desc")) {
+      $("pro-momo-desc").textContent = (pub.momoAirtel || pub.momoMoov)
+        ? "Effectue le transfert Mobile Money ci-dessous puis saisis le code Pass Pro reçu."
+        : "Sans carte bancaire : règle par Airtel Money, Moov Money ou lien local (SingPay, CinetPay, Chariow) puis active ton Pass Pro ci-dessous.";
+    }
+
+    // Statut essai / abonnement Pro
+    if (payOn && $("btn-start-trial") && $("pro-trial-note") && $("pro-status-pill")) {
+      const pro = isProUser();
+      const trialUsed = Boolean(cloudStatus.account && cloudStatus.account.trialUsed);
+      $("pro-status-pill").textContent = pro ? "Pro actif" : "Freemium";
+      if (pro) {
+        $("btn-start-trial").hidden = true;
+        if (cloudStatus.account.plan === "pro_trial") {
+          $("pro-trial-note").textContent = "Ton essai gratuit Life RPG Pro est actif (" + cloudStatus.trialDaysLeft + " jours restants).";
+        } else if (cloudStatus.proDaysLeft !== null) {
+          $("pro-trial-note").textContent = "Ton Pass Life RPG Pro est actif (" + cloudStatus.proDaysLeft + " jours restants).";
+        } else {
+          $("pro-trial-note").textContent = "Ton Pass Life RPG Pro illimité est actif.";
+        }
+      } else if (trialUsed) {
+        $("btn-start-trial").hidden = true;
+        $("pro-trial-note").textContent = "Ton essai gratuit de 14 jours a déjà été utilisé sur ce compte.";
+      } else {
+        $("btn-start-trial").hidden = false;
+        $("pro-trial-note").textContent = cloudStatus.user
+          ? "Active 14 jours gratuits en 1 clic, sans carte bancaire."
+          : "Connecte-toi d'abord avec Google (dans Réglages) pour activer ton essai gratuit de 14 jours.";
+      }
+    }
+
+    // Modale de conflit Cloud / Local (rendu DOM sécurisé sans innerHTML)
+    if (cloudStatus.mergePending && $("dlg-merge") && !$("dlg-merge").open) {
+      const m = cloudStatus.mergePending;
+      const box = $("merge-cards");
+      box.textContent = "";
+      const makeCard = (cls, title, row) => {
+        const card = el("div", cls);
+        card.append(
+          el("b", "", title),
+          el("span", "", row.name + " · Niv. " + row.level),
+          el("small", "", row.xp + " XP · " + row.gold + " Or · " + row.questsCount + " quêtes")
+        );
+        return card;
+      };
+      box.append(
+        makeCard("merge-card", "Cet appareil", m.local),
+        makeCard("merge-card cloud", "Compte Google", m.cloud)
+      );
+      $("dlg-merge").showModal();
+    }
+
+    if (RPG.state) {
+      renderQuests(RPG.state);
+      renderBoutique(RPG.state);
+      renderHidebar(RPG.state);
+    }
+  }
+
+  let shownDay = null, saveWarned = false;
   function render(s) {
     shownDay = RPG.todayKey();
     if (RPG.saveFailed && !saveWarned) {
@@ -737,42 +1251,55 @@
       toast("Sauvegarde impossible sur cet appareil. Pense à exporter tes données.");
     }
     renderQuests(s);
+    renderBoutique(s);
     renderHero(s);
     renderTalents(s);
     renderAchievements(s);
     renderSettings(s);
+    renderHidebar(s);
     if (window.Arena) Arena.render(s);
+    if (window.Notify) Notify.refresh();
   }
 
   // ---------- Navigation ----------
-  const SCREENS = ["quetes", "perso", "talents", "succes", "reglages"];
-  const TITLES = { quetes: "Quêtes", perso: "Héros", talents: "Talents", succes: "Succès", reglages: "Réglages" };
+  const SCREENS = ["quetes", "boutique", "perso", "talents", "succes", "reglages"];
+  const TITLES = { quetes: "Quêtes", boutique: "Boutique", perso: "Héros", talents: "Talents", succes: "Succès", reglages: "Réglages" };
+
+  function resetScroll() {
+    if (document.scrollingElement) document.scrollingElement.scrollTop = 0;
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+    window.scrollTo(0, 0);
+  }
 
   function updateNavbar() { $("navbar").classList.toggle("on", window.scrollY > 40); }
 
   function show() {
     let name = location.hash.slice(1);
     if (SCREENS.indexOf(name) === -1) name = "quetes";
-    SCREENS.forEach(n => { $("screen-" + n).hidden = n !== name; });
-    document.querySelectorAll(".tabs a").forEach(a => {
+    activeScreen = name;
+    SCREENS.forEach(n => { if ($("screen-" + n)) $("screen-" + n).hidden = n !== name; });
+    document.querySelectorAll(".tabs a[data-tab]").forEach(a => {
       if (a.dataset.tab === name) a.setAttribute("aria-current", "page");
       else a.removeAttribute("aria-current");
     });
-    $("tab-links").style.setProperty("--n", SCREENS.length);
-    $("tab-links").style.setProperty("--i", SCREENS.indexOf(name));
     $("nav-title").textContent = TITLES[name];
-    if (name === "perso") resizeCharts();
-    window.scrollTo(0, 0);
+    resetScroll();
     updateNavbar();
+    if (RPG.state) renderHidebar(RPG.state);
+    requestAnimationFrame(() => {
+      resetScroll();
+      updateNavbar();
+      if (name === "perso") resizeCharts();
+    });
   }
 
-  // ---------- Contrôles segmentés : le curseur glisse vers l'option choisie ----------
+  // ---------- Segmented controls ----------
   function syncSeg(seg) {
     const inputs = Array.prototype.slice.call(seg.querySelectorAll("input"));
     seg.style.setProperty("--n", inputs.length);
     seg.style.setProperty("--i", Math.max(0, inputs.findIndex(i => i.checked)));
   }
-
   function initSegs() {
     document.querySelectorAll(".seg").forEach(seg => {
       const thumb = el("i", "thumb");
@@ -785,9 +1312,8 @@
     requestAnimationFrame(() => requestAnimationFrame(() => $("tabs").classList.add("ready")));
   }
 
-  // ---------- Feuille de création / édition ----------
+  // ---------- Modale Quête (avec récurrence & jours précis) ----------
   let editingId = null;
-
   function getDiff() { const c = document.querySelector("#f-diff input:checked"); return c ? c.value : "moyen"; }
   function setDiff(v) {
     const i = document.querySelector('#f-diff input[value="' + v + '"]');
@@ -796,27 +1322,120 @@
     showReward();
   }
   function showReward() {
-    $("f-xp").textContent = "Récompense : " + RPG.diffOf(getDiff()).xp + " XP (avant bonus).";
+    const d = RPG.diffOf(getDiff());
+    $("f-xp").textContent = "Récompense : " + d.xp + " XP · +" + (d.gold || 10) + " Or (avant bonus).";
+  }
+  function syncWeekdayVisibility() {
+    if ($("f-weekdays")) $("f-weekdays").hidden = $("f-rec").value !== "custom";
+  }
+  function getSelectedWeekdays() {
+    return Array.prototype.slice.call(document.querySelectorAll("#f-weekdays input:checked")).map(i => Number(i.value));
+  }
+  function setSelectedWeekdays(arr) {
+    const set = new Set(arr || []);
+    document.querySelectorAll("#f-weekdays input").forEach(i => { i.checked = set.has(Number(i.value)); });
   }
 
   function openDialog(id, opts) {
     editingId = id || null;
-    $("dlg").classList.toggle("instant", !!(opts && opts.instant));   // pas d'animation pour une action au clavier
+    $("dlg").classList.toggle("instant", !!(opts && opts.instant));
     const q = id ? RPG.findQuest(id) : null;
     $("dlg-title").textContent = q ? "Modifier la quête" : "Nouvelle quête";
     $("f-save").textContent = q ? "Enregistrer" : "Ajouter";
     $("f-title").value = q ? q.title : "";
     $("f-stat").value = q ? q.stat : RPG.STATS[0].id;
+    $("f-rec").value = q ? (q.recurrence || "daily") : "daily";
+    setSelectedWeekdays(q ? q.daysOfWeek : [0, 2, 4]);
+    syncWeekdayVisibility();
     setDiff(q ? q.difficulty : "moyen");
     $("f-delete-wrap").hidden = !q;
     $("dlg").showModal();
     if (!q) $("f-title").focus();
   }
 
-  // ---------- Détection PC : interface bureau si souris précise + grand écran ----------
-  function placeNewButton() {            // sur PC le bouton vit dans la barre d'outils, sur mobile sous la liste
+  // ---------- Modales Pro & Coach IA ----------
+  function openProModal() {
+    if (!paymentsEnabled()) return;
+    if ($("dlg-pro")) $("dlg-pro").showModal();
+  }
+
+  let aiMode = "suggest_quests";
+  function openAiModal() {
+    if (!cloudStatus.user) {
+      toast("Connecte-toi avec Google (Réglages) pour utiliser le Coach IA.");
+      location.hash = "#reglages";
+      return;
+    }
+    if (paymentsEnabled() && !isProUser()) {
+      openProModal();
+      return;
+    }
+    if ($("dlg-ai")) $("dlg-ai").showModal();
+  }
+
+  function setAiMode(m) {
+    aiMode = m === "weekly_review" ? "weekly_review" : "suggest_quests";
+    $("ai-pane-suggest").hidden = aiMode !== "suggest_quests";
+    $("ai-pane-review").hidden = aiMode !== "weekly_review";
+    document.querySelectorAll("#ai-mode-tabs button").forEach(b => {
+      const on = b.dataset.aimode === aiMode;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", String(on));
+    });
+  }
+
+  async function runAiCoach(mode) {
+    if (!window.Cloud) return;
+    const out = $("ai-output");
+    out.hidden = false;
+    out.innerHTML = '<p class="ai-loading">Le Coach IA analyse ton profil…</p>';
+    try {
+      const res = await Cloud.askAiCoach({ mode: mode, goalText: $("ai-goal").value });
+      out.textContent = "";
+      if (res.mode === "weekly_review" && res.review) {
+        const card = el("div", "ai-review-card");
+        card.append(
+          el("p", "eyebrow", "Stat à prioriser : " + statLabel(res.review.focusStat)),
+          el("h3", "", res.review.headline),
+          el("p", "ai-summary", res.review.summary),
+          el("p", "ai-tip", "Action demain : " + res.review.tip)
+        );
+        out.appendChild(card);
+      } else if (Array.isArray(res.quests)) {
+        out.appendChild(el("p", "ai-advice", res.advice || ""));
+        const ul = el("ul", "ai-quest-list");
+        res.quests.forEach(q => {
+          const li = el("li", "ai-q-item");
+          const info = el("div", "ai-q-info");
+          info.append(el("b", "", q.title), el("small", "", statLabel(q.stat) + " · " + RPG.diffOf(q.difficulty).label + " · " + RPG.recurrenceLabel(q)));
+          const addBtn = el("button", "hg-comp-btn", "Ajouter");
+          addBtn.type = "button";
+          addBtn.addEventListener("click", () => {
+            try {
+              RPG.addQuest(q, { enforceFreeLimit: paymentsEnabled(), isPro: hasProAccess() });
+              addBtn.textContent = "Ajoutée ✓";
+              addBtn.disabled = true;
+              toast("Quête ajoutée !");
+            } catch (err) {
+              toast(err.message);
+            }
+          });
+          li.append(info, addBtn);
+          ul.appendChild(li);
+        });
+        out.appendChild(ul);
+      }
+    } catch (err) {
+      out.textContent = "";
+      out.appendChild(el("p", "ai-error", err.message || "Erreur lors de la réponse du Coach IA."));
+      if (err.code === "PRO_REQUIRED" && paymentsEnabled()) openProModal();
+    }
+  }
+
+  // ---------- Détection PC / Mobile ----------
+  function placeNewButton() {
     const target = root.dataset.device === "desktop" ? $("tb-actions") : $("q-main");
-    if ($("btn-new").parentNode !== target) target.appendChild($("btn-new"));
+    if ($("btn-new") && $("btn-new").parentNode !== target) target.appendChild($("btn-new"));
   }
   function detectDevice() {
     const fine = window.matchMedia && matchMedia("(hover: hover) and (pointer: fine)").matches;
@@ -831,28 +1450,66 @@
     placeNewButton();
   }
 
-  // ---------- Démarrage ----------
+  // ---------- Initialisation des contrôles ----------
   RPG.STATS.forEach(d => {
     $("f-stat").add(new Option(d.label, d.id));
     $("q-stat-filter").add(new Option(d.label, d.id));
     $("quick-stat").add(new Option(d.label, d.id));
   });
   RPG.DIFFICULTIES.forEach(d => {
-    $("quick-diff").add(new Option(d.label + " (+" + d.xp + " XP)", d.id));
+    $("quick-diff").add(new Option(d.label + " (+" + d.xp + " XP · +" + (d.gold || 10) + " Or)", d.id));
   });
   $("quick-diff").value = "moyen";
+
+  RPG.RECURRENCES.forEach(r => {
+    $("f-rec").add(new Option(r.label, r.id));
+    if (r.id !== "custom") $("quick-rec").add(new Option(r.label, r.id));
+  });
+  $("f-rec").addEventListener("change", syncWeekdayVisibility);
+
+  RPG.WEEK_DAYS.forEach((lbl, idx) => {
+    const label = el("label", "wd-chip");
+    const inp = el("input");
+    inp.type = "checkbox"; inp.value = idx;
+    label.append(inp, el("span", "", lbl));
+    $("f-weekdays").appendChild(label);
+  });
+
   $("quick-form").addEventListener("submit", e => {
     e.preventDefault();
     const title = $("quick-title").value;
     try {
-      RPG.addQuest({ title: title, stat: $("quick-stat").value, difficulty: $("quick-diff").value });
+      RPG.addQuest(
+        { title: title, stat: $("quick-stat").value, difficulty: $("quick-diff").value, recurrence: $("quick-rec").value },
+        { enforceFreeLimit: paymentsEnabled(), isPro: hasProAccess() }
+      );
       $("quick-title").value = "";
       toast("Quête ajoutée !");
     } catch (err) {
       toast(err.message);
-      $("quick-title").focus();
+      if (err.code === "FREE_LIMIT_QUESTS" && paymentsEnabled()) openProModal();
+      else $("quick-title").focus();
     }
   });
+
+  if ($("rw-form")) {
+    $("rw-form").addEventListener("submit", e => {
+      e.preventDefault();
+      try {
+        RPG.addReward({
+          title: $("rw-title").value,
+          cost: $("rw-cost").value,
+          note: $("rw-note").value,
+          icon: $("rw-icon").value
+        });
+        $("rw-title").value = "";
+        $("rw-note").value = "";
+        toast("Récompense ajoutée à la boutique !");
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+  }
 
   const QVIEW_KEY = "liferpg.qview";
   function applyQView(v) {
@@ -902,6 +1559,29 @@
     syncQuestFilterUI();
     if (RPG.state) renderQuests(RPG.state);
   });
+
+  if ($("cos-filter")) {
+    $("cos-filter").addEventListener("click", e => {
+      const b = e.target.closest("button[data-cfilter]");
+      if (!b) return;
+      cosFilter = b.dataset.cfilter;
+      document.querySelectorAll("#cos-filter button").forEach(x => {
+        const on = x.dataset.cfilter === cosFilter;
+        x.classList.toggle("active", on);
+        x.setAttribute("aria-selected", String(on));
+      });
+      if (RPG.state) renderBoutique(RPG.state);
+    });
+  }
+
+  if ($("hero-subtabs")) {
+    $("hero-subtabs").addEventListener("click", e => {
+      const b = e.target.closest("button[data-hview]");
+      if (!b) return;
+      setHeroView(b.dataset.hview);
+    });
+  }
+
   if ($("t-filter")) {
     $("t-filter").addEventListener("click", e => {
       const b = e.target.closest("button[data-tfilter]");
@@ -928,6 +1608,7 @@
       if (RPG.state) renderAchievements(RPG.state);
     });
   }
+
   RPG.DIFFICULTIES.forEach(d => {
     const label = el("label");
     const input = el("input");
@@ -939,6 +1620,13 @@
 
   detectDevice();
   window.addEventListener("resize", detectDevice);
+  window.addEventListener("orientationchange", () => {
+    setTimeout(() => {
+      detectDevice();
+      resizeCharts();
+      updateNavbar();
+    }, 120);
+  });
 
   const savedTheme = load(THEME_KEY, "dark");
   applyTheme(savedTheme);
@@ -960,156 +1648,275 @@
   $("glass-seg").addEventListener("change", e => { applyGlass(e.target.value); store(GLASS_KEY, e.target.value); });
   if (window.matchMedia) {
     const mq = matchMedia("(prefers-color-scheme: dark)");
-    if (mq.addEventListener) mq.addEventListener("change", () => setTimeout(rebuildRadar, 30));
+    if (mq.addEventListener) mq.addEventListener("change", () => {
+      if (load(THEME_KEY, "dark") === "auto") {
+        syncThemeColor("auto");
+        setTimeout(rebuildRadar, 30);
+      }
+    });
   }
 
-  function announce(rep) {
-    if (!rep) return;
-    const parts = [];
-    if (rep.hpLost > 0) {
-      parts.push("Quêtes manquées : " + rep.missed + " · −" + rep.hpLost + " PV" + (RPG.state.player.hp <= 0 ? " · Épuisé !" : ""));
+  // ---------- Hidebar listeners ----------
+  if ($("hidebar-toggle")) $("hidebar-toggle").addEventListener("click", toggleHidebar);
+  if ($("hb-close")) $("hb-close").addEventListener("click", () => setHidebar(false));
+  if ($("hb-plan-btn")) $("hb-plan-btn").addEventListener("click", () => {
+    if (!paymentsEnabled()) {
+      if (cloudStatus.user) openAiModal();
+      else if (window.Cloud) Cloud.signInWithGoogle().then(() => toast("Connecté avec Google !")).catch(e => toast(e.message || "Connexion annulée."));
+      return;
     }
-    if (rep.bossHeal > 0) parts.push("Le boss regagne " + rep.bossHeal + " PV");
-    if (rep.newBoss && RPG.state.boss) parts.push("Nouveau boss : " + RPG.state.boss.name);
-    if (rep.unlocked && rep.unlocked.length) parts.push(rep.unlocked.length === 1 ? "Succès débloqué : " + rep.unlocked[0].name : rep.unlocked.length + " succès débloqués");
-    if (parts.length) toast(parts.join(" · "));
+    if (isProUser()) openAiModal();
+    else openProModal();
+  });
+
+  // ---------- Notifications ----------
+  function renderNotifySettings(st) {
+    if (!window.Notify) return;
+    st = st || Notify.getStatus();
+    const on = Boolean(st.enabled && st.permission === "granted");
+    const ni = document.querySelector('#notify-seg input[value="' + (on ? "on" : "off") + '"]');
+    if (ni) {
+      ni.checked = true;
+      if ($("notify-seg").querySelector(".thumb")) syncSeg($("notify-seg"));
+    }
+    if ($("in-notify-time") && document.activeElement !== $("in-notify-time")) $("in-notify-time").value = st.time || "19:00";
+    if ($("notify-status")) {
+      let label = "Désactivés";
+      if (!st.supported) label = "Non pris en charge";
+      else if (st.permission === "denied") label = "Bloqués dans le navigateur";
+      else if (on) label = "Actifs · " + st.time;
+      $("notify-status").textContent = label;
+    }
+  }
+  if ($("notify-seg")) {
+    $("notify-seg").addEventListener("change", async e => {
+      if (!window.Notify) return;
+      const want = e.target.value === "on";
+      const res = await Notify.setEnabled(want);
+      renderNotifySettings(res.status);
+      if (want && !res.ok) toast("Autorise les notifications dans les réglages de ton navigateur.");
+      else toast(want ? "Rappel quotidien activé à " + res.status.time + "." : "Rappels quotidiens désactivés.");
+    });
+  }
+  if ($("in-notify-time")) {
+    $("in-notify-time").addEventListener("change", async e => {
+      if (!window.Notify) return;
+      const t = await Notify.setTime(e.target.value);
+      renderNotifySettings();
+      toast("Heure du rappel réglée sur " + t + ".");
+    });
+  }
+  if ($("btn-notify-test")) {
+    $("btn-notify-test").addEventListener("click", async () => {
+      if (!window.Notify) return;
+      const res = await Notify.sendTestNotification();
+      toast(res.ok ? "Notification envoyée !" : "Impossible d'envoyer la notification de test.");
+    });
   }
 
-  window.addEventListener("pwa-message", e => toast(e.detail));
+  function announce(r) {
+    if (!r) return;
+    const msg = [];
+    if (r.hpLost > 0) msg.push("−" + r.hpLost + " PV (" + r.missed + " quête" + (r.missed > 1 ? "s" : "") + " manquée" + (r.missed > 1 ? "s" : "") + ")");
+    if (r.newBoss && RPG.state.boss) msg.push("Nouveau boss : " + RPG.state.boss.name);
+    if (msg.length) toast(msg.join(" · "));
+  }
 
   RPG.onChange(render);
   RPG.init();
+  if (window.Notify) {
+    Notify.init({
+      getState: () => {
+        const p = RPG.todayProgress();
+        return {
+          totalCount: p.total,
+          pendingCount: Math.max(0, p.total - p.done),
+          streak: RPG.streak(),
+          bossName: RPG.state && RPG.state.boss ? RPG.state.boss.name : "",
+          bossActive: !!(RPG.state && RPG.state.boss && !RPG.state.boss.defeated),
+          todayKey: RPG.todayKey()
+        };
+      },
+      onStatusChange: renderNotifySettings
+    });
+    renderNotifySettings();
+  }
+
+  // Connexion au module Cloud ESM une fois le DOM chargé
+  function bindCloud() {
+    if (window.Cloud) {
+      Cloud.onChange(renderCloudUI);
+    }
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bindCloud);
+  else setTimeout(bindCloud, 0);
+
   window.addEventListener("hashchange", show);
+  document.querySelectorAll(".tabs a[data-tab]").forEach(a => {
+    a.addEventListener("click", () => {
+      if (location.hash === a.getAttribute("href")) {
+        resetScroll();
+        updateNavbar();
+      }
+    });
+  });
   window.addEventListener("scroll", updateNavbar, { passive: true });
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) announce(RPG.refreshDay());
   });
   show();
   announce(RPG.lastReport);
-  if (window.Tour) Tour.maybe();                          // premier lancement : tutoriel
-
-  // si l'appli reste ouverte à minuit, on passe au nouveau jour
+  if (window.Tour) Tour.maybe();
   setInterval(() => { if (shownDay && RPG.todayKey() !== shownDay) announce(RPG.refreshDay()); }, 30000);
 
-  // reflet du verre qui suit la souris (PC)
-  document.addEventListener("pointermove", e => {
-    if (e.pointerType && e.pointerType !== "mouse") return;
-    const t = e.target.closest ? e.target.closest(".card, .list") : null;
-    if (!t) return;
-    const r = t.getBoundingClientRect();
-    t.style.setProperty("--mx", ((e.clientX - r.left) / r.width * 100).toFixed(1) + "%");
-    t.style.setProperty("--my", ((e.clientY - r.top) / r.height * 100).toFixed(1) + "%");
-  }, { passive: true });
+  // ---------- Cloud, IA, Pro & Merge buttons ----------
+  if ($("btn-google-signin")) {
+    $("btn-google-signin").addEventListener("click", async () => {
+      if (!window.Cloud) return;
+      try {
+        await Cloud.signInWithGoogle();
+        toast("Connecté avec Google !");
+      } catch (err) {
+        toast(err.message || "Connexion annulée.");
+      }
+    });
+  }
+  if ($("btn-signout")) {
+    $("btn-signout").addEventListener("click", async () => {
+      if (!window.Cloud) return;
+      await Cloud.signOut();
+      toast("Déconnecté. Mode local actif.");
+    });
+  }
+  if ($("btn-sync-now")) {
+    $("btn-sync-now").addEventListener("click", async () => {
+      if (!window.Cloud) return;
+      try { await Cloud.forceSyncNow(); toast("Sauvegarde cloud à jour !"); }
+      catch (err) { toast(err.message); }
+    });
+  }
+  if ($("btn-open-pro")) $("btn-open-pro").addEventListener("click", openProModal);
+  if ($("rail-pro-btn")) $("rail-pro-btn").addEventListener("click", openProModal);
+  if ($("pro-close")) $("pro-close").addEventListener("click", () => $("dlg-pro").close());
+  if ($("btn-start-trial")) {
+    $("btn-start-trial").addEventListener("click", async () => {
+      if (!window.Cloud) return;
+      if (!cloudStatus.user) {
+        $("dlg-pro").close();
+        toast("Connecte-toi d'abord avec Google dans Réglages.");
+        location.hash = "#reglages";
+        return;
+      }
+      try {
+        await Cloud.activateTrial();
+        toast("Essai Life RPG Pro 14 jours activé !");
+        $("dlg-pro").close();
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+  }
+  if ($("pro-code-form")) {
+    $("pro-code-form").addEventListener("submit", async e => {
+      e.preventDefault();
+      if (!window.Cloud) return;
+      if (!cloudStatus.user) {
+        $("dlg-pro").close();
+        toast("Connecte-toi d'abord avec Google dans Réglages.");
+        location.hash = "#reglages";
+        return;
+      }
+      const btn = $("btn-redeem-pro");
+      const raw = $("pro-code-input").value;
+      if (btn) btn.disabled = true;
+      try {
+        const res = await Cloud.redeemProCode(raw);
+        $("pro-code-input").value = "";
+        FX.sound("unlock");
+        FX.burst(innerWidth / 2, innerHeight * 0.35, { count: 45, power: 8, angle: -Math.PI / 2, spread: Math.PI });
+        toast("Pass Pro activé (" + (res.durationDays === 0 ? "à vie" : res.durationDays + " jours") + ") !");
+        $("dlg-pro").close();
+      } catch (err) {
+        toast(err.message || "Impossible d'activer ce code.");
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+  }
+  if ($("btn-admin-self-pro")) {
+    $("btn-admin-self-pro").addEventListener("click", async () => {
+      if (!window.Cloud || !cloudStatus.isAdmin) return;
+      const next = !(cloudStatus.account && cloudStatus.account.plan === "pro");
+      try {
+        await Cloud.setAdminSelfPro(next);
+        toast(next ? "Mode Pro activé sur ton compte !" : "Compte repassé en mode Gratuit.");
+      } catch (err) { toast(err.message); }
+    });
+  }
+  if ($("admin-code-form")) {
+    $("admin-code-form").addEventListener("submit", async e => {
+      e.preventDefault();
+      if (!window.Cloud || !cloudStatus.isAdmin) return;
+      const days = Number($("admin-code-duration").value || 30);
+      const label = $("admin-code-label").value;
+      try {
+        const created = await Cloud.createProCode({ durationDays: days, label: label });
+        $("admin-code-label").value = "";
+        $("admin-gen-code").textContent = created.code;
+        $("admin-code-result").hidden = false;
+        toast("Code Pass Pro généré : " + created.code);
+        refreshAdminCodeList();
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+  }
+  if ($("btn-copy-gen-code")) {
+    $("btn-copy-gen-code").addEventListener("click", async () => {
+      const code = $("admin-gen-code") ? $("admin-gen-code").textContent : "";
+      if (!code) return;
+      try {
+        await navigator.clipboard.writeText(code);
+        toast("Code copié : " + code);
+      } catch (e) {
+        toast("Copie ce code manuellement : " + code);
+      }
+    });
+  }
 
-  // ---------- Feuille du bas : fermeture animée, glisser pour fermer (ressort, élan, rebond) ----------
+  if ($("btn-ai-coach")) $("btn-ai-coach").addEventListener("click", openAiModal);
+  if ($("ai-close")) $("ai-close").addEventListener("click", () => $("dlg-ai").close());
+  document.querySelectorAll("#ai-mode-tabs button").forEach(b => b.addEventListener("click", () => setAiMode(b.dataset.aimode)));
+  if ($("ai-run-suggest")) $("ai-run-suggest").addEventListener("click", () => runAiCoach("suggest_quests"));
+  if ($("ai-run-review")) $("ai-run-review").addEventListener("click", () => runAiCoach("weekly_review"));
+
+  if ($("merge-both")) $("merge-both").addEventListener("click", async () => { $("dlg-merge").close(); await Cloud.resolveMerge("merge"); toast("Sauvegardes fusionnées !"); });
+  if ($("merge-cloud")) $("merge-cloud").addEventListener("click", async () => { $("dlg-merge").close(); await Cloud.resolveMerge("cloud"); toast("Compte cloud chargé !"); });
+  if ($("merge-local")) $("merge-local").addEventListener("click", async () => { $("dlg-merge").close(); await Cloud.resolveMerge("local"); toast("Partie locale envoyée !"); });
+
+  // ---------- Modale Quête drag & fermeture ----------
   const dlg = $("dlg");
   let springRaf = null;
-  const reduceMotion = () => window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
-
   function sheetY() { const m = /translateY\(([-\d.]+)px\)/.exec(dlg.style.transform || ""); return m ? parseFloat(m[1]) : 0; }
   function setSheetY(y) {
     dlg.style.transform = y ? "translateY(" + y + "px)" : "";
     dlg.style.setProperty("--bd", String(Math.max(0, Math.min(1, 1 - y / (dlg.offsetHeight || 1)))));
   }
   function cancelSpring() { if (springRaf) { cancelAnimationFrame(springRaf); springRaf = null; } }
-
-  // ressort : amortissement (1 = sans rebond), réponse en secondes, vitesse initiale = celle du doigt (px/s)
-  function springTo(from, target, velocity, damping, response, onFrame, onDone) {
-    cancelSpring();
-    const w = 2 * Math.PI / response, k = w * w, c = 2 * damping * w;
-    let x = from, v = velocity, last = performance.now();
-    function step(now) {
-      const dt = Math.min(0.032, (now - last) / 1000); last = now;
-      const n = Math.max(1, Math.ceil(dt / 0.004));
-      for (let i = 0; i < n; i++) { const h = dt / n; v += (-k * (x - target) - c * v) * h; x += v * h; }
-      onFrame(x);
-      if (Math.abs(x - target) < 0.4 && Math.abs(v) < 8) { onFrame(target); springRaf = null; if (onDone) onDone(); return; }
-      springRaf = requestAnimationFrame(step);
-    }
-    springRaf = requestAnimationFrame(step);
-  }
-
-  // projette où le geste « allait » s'arrêter (décélération exponentielle, comme le défilement iOS)
-  function project(v, rate) { rate = rate || 0.998; return (v / 1000) * rate / (1 - rate); }
-  // résistance progressive au-delà d'une limite
-  function rubberband(over, dim, k) { k = k || 0.55; return (over * dim * k) / (dim + k * Math.abs(over)); }
-
   function finishClose() {
     cancelSpring();
     if (dlg.open) dlg.close();
     dlg.style.transform = ""; dlg.style.removeProperty("--bd"); dlg.style.willChange = "";
     dlg.classList.remove("instant");
   }
-
   function closeSheet(opts) {
     if (!dlg.open) return;
-    if ((opts && opts.instant) || reduceMotion()) { finishClose(); return; }
-    if (root.dataset.device === "desktop") {           // PC : fondu rapide, le système répond vite
-      const a = dlg.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "scale(.97)" }],
-                            { duration: 140, easing: "cubic-bezier(.23, 1, .32, 1)" });
-      a.onfinish = finishClose;
-      return;
-    }
-    springTo(sheetY(), dlg.offsetHeight, 0, 1, 0.28, setSheetY, finishClose);
+    if ((opts && opts.instant) || reducedMotion() || root.dataset.device === "desktop") { finishClose(); return; }
+    const a = dlg.animate([{ transform: "translateY(" + sheetY() + "px)" }, { transform: "translateY(100%)" }], { duration: 220, easing: "cubic-bezier(.22, 1, .36, 1)" });
+    a.onfinish = finishClose;
   }
 
-  let noClickUntil = 0;     // après un glissé, le navigateur envoie un clic : on l'ignore (sinon il ferme la feuille)
-
-  (function initSheetDrag() {
-    const zone = document.querySelector(".sheet-drag");
-    let drag = null;
-
-    function move(e) {
-      if (!drag || e.pointerId !== drag.id) return;
-      const dy = e.clientY - drag.y0, dx = e.clientX - drag.x0;
-      if (!drag.engaged) {
-        if (Math.abs(dy) < 10 && Math.abs(dx) < 10) return;           // petite tolérance avant de décider
-        if (Math.abs(dx) > Math.abs(dy)) { stop(); return; }           // geste horizontal : on ne le prend pas
-        drag.engaged = true;
-        dlg.style.willChange = "transform";
-      }
-      drag.pts.push({ t: e.timeStamp, y: e.clientY });
-      if (drag.pts.length > 6) drag.pts.shift();
-      const raw = drag.base + dy;
-      setSheetY(raw >= 0 ? raw : -rubberband(-raw, dlg.offsetHeight));  // vers le haut : résistance progressive
-    }
-
-    function stop() {
-      drag = null;
-      document.removeEventListener("pointermove", move);
-      document.removeEventListener("pointerup", end);
-      document.removeEventListener("pointercancel", end);
-    }
-
-    function end(e) {
-      if (!drag || e.pointerId !== drag.id) return;
-      const d = drag;
-      stop();
-      if (!d.engaged) return;
-      dlg.style.willChange = "";
-      noClickUntil = performance.now() + 120;
-      const swallow = ev => ev.stopPropagation();                        // pas de clic « fantôme » après un glissé
-      zone.addEventListener("click", swallow, true);
-      setTimeout(() => zone.removeEventListener("click", swallow, true), 60);
-      const a = d.pts[0], b = d.pts[d.pts.length - 1];
-      const v = b.t > a.t ? (b.y - a.y) / (b.t - a.t) * 1000 : 0;        // vitesse de relâchement (px/s)
-      const y = sheetY(), h = dlg.offsetHeight;
-      if (y + project(v) > h * 0.45 && v > -200) springTo(y, h, v, 1, 0.28, setSheetY, finishClose);   // ferme sans rebond
-      else springTo(y, 0, v, 0.8, 0.3, setSheetY);                       // revient, avec un léger rebond si on l'a lancée
-    }
-
-    zone.addEventListener("pointerdown", e => {
-      if (root.dataset.device === "desktop" || e.button > 0) return;
-      cancelSpring();                                    // on peut attraper la feuille en plein mouvement
-      drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, base: sheetY(), engaged: false, pts: [{ t: e.timeStamp, y: e.clientY }] };
-      document.addEventListener("pointermove", move);    // suivi sur tout le document : le doigt ou la souris peut sortir de la zone
-      document.addEventListener("pointerup", end);
-      document.addEventListener("pointercancel", end);
-    });
-  })();
-
-  dlg.addEventListener("cancel", e => { e.preventDefault(); closeSheet({ instant: true }); });   // Échap : instantané
-
+  dlg.addEventListener("cancel", e => { e.preventDefault(); closeSheet({ instant: true }); });
   $("btn-new").addEventListener("click", () => openDialog(null));
   if ($("hg-hero-cta")) $("hg-hero-cta").addEventListener("click", () => {
     const nextChk = document.querySelector("#quest-list .quest:not(.done) .check");
@@ -1118,38 +1925,42 @@
       card.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "center" });
       popEl(card);
       nextChk.focus({ preventScroll: true });
-    } else {
-      openDialog(null);
-    }
+    } else openDialog(null);
   });
   if ($("hg-pill-btn")) $("hg-pill-btn").addEventListener("click", () => {
     const bc = $("boss-card");
     if (bc && !bc.hidden) {
       bc.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "center" });
       popEl(bc);
-    } else {
-      location.hash = "#perso";
-    }
+    } else location.hash = "#perso";
   });
   if ($("qa-arena")) $("qa-arena").addEventListener("click", () => {
-    setTimeout(() => { const a = $("arena-section"); if (a) a.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" }); }, 60);
+    setHeroView("arena");
   });
   $("btn-examples").addEventListener("click", () => RPG.addPresetQuests());
   $("f-cancel").addEventListener("click", () => closeSheet());
-  $("dlg").addEventListener("click", e => {            // toucher en dehors de la feuille la ferme
-    if (performance.now() < noClickUntil) return;
+  $("dlg").addEventListener("click", e => {
     const r = $("dlg").getBoundingClientRect();
     if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) closeSheet();
   });
 
   $("q-form").addEventListener("submit", e => {
     e.preventDefault();
-    const data = { title: $("f-title").value, stat: $("f-stat").value, difficulty: getDiff() };
+    const rec = $("f-rec").value;
+    const data = {
+      title: $("f-title").value,
+      stat: $("f-stat").value,
+      difficulty: getDiff(),
+      recurrence: rec,
+      daysOfWeek: rec === "custom" ? getSelectedWeekdays() : []
+    };
     try {
-      if (editingId) RPG.updateQuest(editingId, data); else RPG.addQuest(data);
+      if (editingId) RPG.updateQuest(editingId, data);
+      else RPG.addQuest(data, { enforceFreeLimit: paymentsEnabled(), isPro: hasProAccess() });
       closeSheet();
     } catch (err) {
       toast(err.message);
+      if (err.code === "FREE_LIMIT_QUESTS" && paymentsEnabled()) { closeSheet({ instant: true }); openProModal(); }
     }
   });
 
@@ -1172,14 +1983,14 @@
       toast("Quête annulée · −" + xp + " XP");
       FX.sound("undo");
     } else {
-      const box = btn.getBoundingClientRect();                       // position du rond, AVANT que la liste soit redessinée
+      const box = btn.getBoundingClientRect();
       const pos = { x: box.left + box.width / 2, y: box.top };
       popId = id;
       bossHit = !!(RPG.state.boss && !RPG.state.boss.defeated);
       const r = RPG.completeQuest(id);
       if (r) {
         toast(xpMessage(r));
-        if (navigator.vibrate) navigator.vibrate(8);   // léger retour haptique (Android)
+        if (navigator.vibrate) navigator.vibrate(8);
         celebrateResult(r, pos);
       }
     }
@@ -1192,19 +2003,20 @@
 
   $("in-name").addEventListener("change", e => RPG.setName(e.target.value));
 
-  // raccourcis clavier : N = nouvelle quête, 1 à 5 = changer d'écran
   document.addEventListener("keydown", e => {
+    if ((e.metaKey || e.ctrlKey) && (e.key === "b" || e.key === "B")) {
+      if (root.dataset.device === "desktop") { e.preventDefault(); toggleHidebar(); }
+      return;
+    }
     if (e.metaKey || e.ctrlKey || e.altKey || $("dlg").open) return;
     const tag = (e.target.tagName || "").toLowerCase();
     if (tag === "input" || tag === "select" || tag === "textarea") return;
     if (e.key === "n" || e.key === "N") { e.preventDefault(); location.hash = "#quetes"; show(); openDialog(null, { instant: true }); }
-    else if (e.key >= "1" && e.key <= "5") location.hash = "#" + SCREENS[Number(e.key) - 1];
+    else if (e.key >= "1" && e.key <= "6") location.hash = "#" + SCREENS[Number(e.key) - 1];
   });
 
   $("btn-tour").addEventListener("click", () => { if (window.Tour) Tour.start({ replay: true }); });
-
   $("btn-export").addEventListener("click", () => { RPG.exportJSON(); toast("Sauvegarde exportée."); });
-
   $("file-import").addEventListener("change", e => {
     const file = e.target.files[0];
     if (!file) return;
@@ -1221,7 +2033,6 @@
     reader.readAsText(file);
     e.target.value = "";
   });
-
   $("btn-reset").addEventListener("click", () => {
     if (confirm("Effacer toute ta progression ?")) { RPG.reset(); toast("Nouvelle partie."); }
   });
