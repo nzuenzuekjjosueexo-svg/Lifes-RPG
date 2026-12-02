@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "private": true,
   "description": "Transforme tes habitudes en aventure : quêtes, niveaux, boss, talents et succès.",
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "scripts": {
     "dev": "node server.js",
     "start": "node server.js",

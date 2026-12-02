@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: life-rpg
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # À ajouter manuellement dans Render > Environment (optionnel au démarrage) :
+      # - GEMINI_API_KEY : clé Gemini pour activer le Coach IA
+      # - Quand PAYMENTS_ENABLED=true dans payments.js : MOMO_AIRTEL, MOMO_MOOV,
+      #   PRO_CONTACT_URL, PRO_CHECKOUT_URL, PRO_PRICE_LABEL, STRIPE_PRO_CHECKOUT_URL

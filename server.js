@@ -31,7 +31,8 @@ const BLOCKED_EXACT = new Set([
   "/firestore.rules",
   "/firebase-blueprint.json",
   "/security_spec.md",
-  "/eslint.config.mjs"
+  "/eslint.config.mjs",
+  "/render.yaml"
 ]);
 app.use((req, res, next) => {
   if (BLOCKED_EXACT.has(req.path) || req.path.startsWith("/.git") || req.path.startsWith("/scripts")) {
@@ -257,9 +258,17 @@ app.post("/api/ai/coach", async (req, res) => {
   }
 });
 
-app.use(express.static(ROOT));
+app.use(express.static(ROOT, {
+  setHeaders: (res, filePath) => {
+    const base = path.basename(filePath);
+    if (base === "sw.js" || base === "index.html" || base === "manifest.webmanifest") {
+      res.setHeader("Cache-Control", "no-cache");
+    }
+  }
+}));
 
 app.use((req, res) => {
+  res.setHeader("Cache-Control", "no-cache");
   res.sendFile(path.join(ROOT, "index.html"));
 });
 
