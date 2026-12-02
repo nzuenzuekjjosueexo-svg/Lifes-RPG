@@ -205,6 +205,8 @@ function buildProfilePayload(state, uid, isCreate) {
       color: Math.max(0, Math.floor(Number(av.color) || 0)),
       frame: String(cos.frame || "default").slice(0, 24),
       acc: String(cos.acc || "none").slice(0, 24),
+      nameplate: String(cos.nameplate || "none").slice(0, 24),
+      profileFx: String(cos.profileFx || "none").slice(0, 24),
       themeSkin: String(cos.themeSkin || "studio").slice(0, 24)
     },
     stats: stats,
@@ -284,6 +286,8 @@ function reconstructStateFromRemote(profileDoc, questDocs, rewardDocs) {
       cosmetics: {
         frame: av.frame || "default",
         acc: av.acc || "none",
+        nameplate: av.nameplate || "none",
+        profileFx: av.profileFx || "none",
         themeSkin: av.themeSkin || "studio"
       },
       unlockedCosmetics: Array.isArray(p.unlockedCosmetics) ? p.unlockedCosmetics : []

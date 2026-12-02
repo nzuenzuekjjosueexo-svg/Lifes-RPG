@@ -1,7 +1,7 @@
 // sw.js — mode hors-ligne de Life RPG
 // Principe : « réseau d'abord, copie locale en secours ». En ligne, tu as toujours la dernière version
 // (aucun numéro de version à changer à la main) ; hors-ligne, l'appli démarre depuis la copie gardée.
-const CACHE = "life-rpg-v10";
+const CACHE = "life-rpg-v11";
 const NOTIFY_CACHE = "life-rpg-notify-v1";
 const NOTIFY_STATE_KEY = "./__notify_state__";
 const FILES = [

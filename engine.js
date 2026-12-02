@@ -71,6 +71,8 @@ RPG.migrate = function (data) {
   p.cosmetics = {
     frame: unlockedSet[cos.frame] ? cos.frame : "default",
     acc: unlockedSet[cos.acc] ? cos.acc : "none",
+    nameplate: unlockedSet[cos.nameplate] ? cos.nameplate : "none",
+    profileFx: unlockedSet[cos.profileFx] ? cos.profileFx : "none",
     themeSkin: unlockedSet[cos.themeSkin] ? cos.themeSkin : "studio"
   };
 
@@ -803,7 +805,7 @@ RPG.buyOrEquipCosmetic = function (id, isPro) {
   }
   const p = RPG.state.player;
   p.unlockedCosmetics = p.unlockedCosmetics || [];
-  p.cosmetics = p.cosmetics || { frame: "default", acc: "none", themeSkin: "studio" };
+  p.cosmetics = p.cosmetics || { frame: "default", acc: "none", nameplate: "none", profileFx: "none", themeSkin: "studio" };
 
   let bought = false;
   if (!RPG.hasCosmetic(id)) {
@@ -816,7 +818,7 @@ RPG.buyOrEquipCosmetic = function (id, isPro) {
   }
 
   // Bascule équipement (clic sur l'équipement déjà actif -> remet par défaut)
-  const defVal = item.slot === "frame" ? "default" : item.slot === "acc" ? "none" : "studio";
+  const defVal = item.slot === "frame" ? "default" : item.slot === "themeSkin" ? "studio" : "none";
   p.cosmetics[item.slot] = (!bought && p.cosmetics[item.slot] === id) ? defVal : id;
   RPG.commit();
   return { item: item, bought: bought, equipped: p.cosmetics[item.slot] === id };

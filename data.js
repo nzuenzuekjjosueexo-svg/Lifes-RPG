@@ -36,7 +36,7 @@ RPG.newState = function () {
       bestStreak: 0,
       badge: null,
       avatar: { skin: 2, hair: 0, color: 1 },
-      cosmetics: { frame: "default", acc: "none", themeSkin: "studio" },
+      cosmetics: { frame: "default", acc: "none", nameplate: "none", profileFx: "none", themeSkin: "studio" },
       unlockedCosmetics: []
     },
     stats: stats,
@@ -108,21 +108,44 @@ RPG.PRESET_QUESTS = [
   { title: "Planifier demain",       stat: "discipline", difficulty: "facile", recurrence: "daily" }
 ];
 
-// Boutique : Cosmétiques & Thèmes Studio
+// Boutique : Décorations, Accessoires, Plaques, Effets de profil & Thèmes Studio
 RPG.COSMETICS = [
-  { id: "frame-ember",    slot: "frame",     name: "Halo Braise",       desc: "Cadre orangé incandescent pour ton avatar.", cost: 50,  proOnly: false, preview: "#F59E0B" },
-  { id: "frame-aurora",   slot: "frame",     name: "Anneau Aurore",     desc: "Double dégradé cyan et émeraude.",          cost: 90,  proOnly: false, preview: "#00D4FF" },
-  { id: "frame-obsidian", slot: "frame",     name: "Bordure Obsidienne",desc: "Contour violet sombre haute précision.",    cost: 140, proOnly: false, preview: "#A78BFA" },
-  { id: "frame-royal",    slot: "frame",     name: "Couronne Solaire",  desc: "Cadre Prestige réservé aux membres Pro.",   cost: 200, proOnly: true,  preview: "#FBBF24" },
+  // Décorations d'avatar (cadres animés & illustrés)
+  { id: "frame-ember",    slot: "frame",     name: "Halo Braise",         desc: "Double anneau incandescent avec braises dérivantes.",   cost: 50,  proOnly: false, preview: "#F59E0B" },
+  { id: "frame-aurora",   slot: "frame",     name: "Anneau Aurore",       desc: "Dégradé cyan-émeraude en rotation douce.",            cost: 90,  proOnly: false, preview: "#00D4FF" },
+  { id: "frame-cat",      slot: "frame",     name: "Oreilles Chat Néon",  desc: "Oreilles stylisées et reflets félins autour du portrait.", cost: 110, proOnly: false, preview: "#F472B6" },
+  { id: "frame-sakura",   slot: "frame",     name: "Fleurs de Lune",      desc: "Couronne de pétales lumineux posée sur le cadre.",     cost: 130, proOnly: false, preview: "#FDA4AF" },
+  { id: "frame-obsidian", slot: "frame",     name: "Obsidienne Runique",  desc: "Contour violet sombre et runes scintillantes.",        cost: 140, proOnly: false, preview: "#A78BFA" },
+  { id: "frame-fox",      slot: "frame",     name: "Renard de l'Aurore",  desc: "Oreilles argentées et queue enveloppante.",            cost: 150, proOnly: false, preview: "#E2E8F0" },
+  { id: "frame-eclipse",  slot: "frame",     name: "Éclipse Totale",      desc: "Croissant lunaire et poussière d'étoiles.",            cost: 165, proOnly: false, preview: "#38BDF8" },
+  { id: "frame-royal",    slot: "frame",     name: "Couronne Solaire",    desc: "Cadre Prestige doré avec gemme supérieure.",           cost: 200, proOnly: true,  preview: "#FBBF24" },
 
-  { id: "acc-headphones", slot: "acc",       name: "Casque Focus",      desc: "Casque audio stylisé sur ton avatar.",      cost: 65,  proOnly: false, preview: "#38BDF8" },
-  { id: "acc-visor",      slot: "acc",       name: "Visière Cyber",     desc: "Lunettes néon futuristes.",                 cost: 110, proOnly: false, preview: "#00D4FF" },
-  { id: "acc-crown",      slot: "acc",       name: "Diadème Doré",      desc: "Couronne miniature au sommet du portrait.", cost: 170, proOnly: false, preview: "#FBBF24" },
-  { id: "acc-halo",       slot: "acc",       name: "Aura Stellaire",    desc: "Orbe lumineux flottant (Pro).",             cost: 240, proOnly: true,  preview: "#A78BFA" },
+  // Accessoires du personnage
+  { id: "acc-headphones", slot: "acc",       name: "Casque Focus",        desc: "Casque audio stylisé sur ton avatar.",                 cost: 65,  proOnly: false, preview: "#38BDF8" },
+  { id: "acc-glasses",    slot: "acc",       name: "Lunettes Étoile",     desc: "Monture dorée lumineuse avec reflet d'éclat.",         cost: 85,  proOnly: false, preview: "#FBBF24" },
+  { id: "acc-visor",      slot: "acc",       name: "Visière Cyber",       desc: "Lunettes néon futuristes translucides.",               cost: 110, proOnly: false, preview: "#00D4FF" },
+  { id: "acc-kitsune",    slot: "acc",       name: "Masque Kitsune",      desc: "Demi-masque traditionnel posé sur le front.",          cost: 145, proOnly: false, preview: "#FB7185" },
+  { id: "acc-crown",      slot: "acc",       name: "Diadème Doré",        desc: "Couronne miniature au sommet du portrait.",            cost: 170, proOnly: false, preview: "#FBBF24" },
+  { id: "acc-wings",      slot: "acc",       name: "Ailes Astrales",      desc: "Ailes lumineuses déployées derrière ton héros.",       cost: 190, proOnly: false, preview: "#60A5FA" },
+  { id: "acc-halo",       slot: "acc",       name: "Aura Stellaire",      desc: "Orbe lumineux flottant au-dessus du héros.",           cost: 240, proOnly: true,  preview: "#A78BFA" },
 
-  { id: "skin-emerald",   slot: "themeSkin", name: "Studio Émeraude",   desc: "Reflets d'ambiance vert émeraude.",         cost: 80,  proOnly: false, preview: "#10B981" },
-  { id: "skin-crimson",   slot: "themeSkin", name: "Forge Rubis",       desc: "Reflets chaleureux ambre et rubis.",        cost: 120, proOnly: false, preview: "#FB7185" },
-  { id: "skin-amethyst",  slot: "themeSkin", name: "Nébuleuse Pro",     desc: "Ambiance studio améthyste & or (Pro).",     cost: 180, proOnly: true,  preview: "#8B5CF6" }
+  // Plaques nominatives (bannière derrière ton nom & avatar)
+  { id: "plate-wolf",     slot: "nameplate", name: "Esprit-Loup Nocturne",desc: "Sillage argenté et lueur nocturne sous ton nom.",      cost: 95,  proOnly: false, preview: "#94A3B8" },
+  { id: "plate-ember",    slot: "nameplate", name: "Sillage de Braise",   desc: "Flux ambre et étincelles ardentes sur ta carte.",      cost: 120, proOnly: false, preview: "#F59E0B" },
+  { id: "plate-aurora",   slot: "nameplate", name: "Ondée Aurore",        desc: "Vague cyan et émeraude fluide sur ta fiche.",          cost: 140, proOnly: false, preview: "#00D4FF" },
+  { id: "plate-sakura",   slot: "nameplate", name: "Brise Florale",       desc: "Ruban rose étoilé animé par de légers pétales.",       cost: 160, proOnly: true,  preview: "#F472B6" },
+
+  // Effets de profil (animations sur ta fiche Héros)
+  { id: "fx-stars",       slot: "profileFx", name: "Pluie d'Étoiles",     desc: "Constellations scintillantes sur ta fiche Héros.",     cost: 130, proOnly: false, preview: "#38BDF8" },
+  { id: "fx-butterflies", slot: "profileFx", name: "Valse des Papillons", desc: "Papillons lumineux traversant ta carte de profil.",    cost: 165, proOnly: false, preview: "#C084FC" },
+  { id: "fx-flame",       slot: "profileFx", name: "Vengeance Écarlate",  desc: "Flammes graphiques encadrant le haut du profil.",      cost: 185, proOnly: false, preview: "#FB7185" },
+  { id: "fx-petals",      slot: "profileFx", name: "Éclosion Florale",    desc: "Pétales tombant doucement sur ta carte de héros.",     cost: 210, proOnly: true,  preview: "#FDA4AF" },
+
+  // Thèmes Studio (palette de toute l'application)
+  { id: "skin-emerald",   slot: "themeSkin", name: "Studio Émeraude",     desc: "Reflets d'ambiance vert émeraude.",                    cost: 80,  proOnly: false, preview: "#10B981" },
+  { id: "skin-crimson",   slot: "themeSkin", name: "Forge Rubis",         desc: "Reflets chaleureux ambre et rubis.",                   cost: 120, proOnly: false, preview: "#FB7185" },
+  { id: "skin-midnight",  slot: "themeSkin", name: "Minuit Abyssal",      desc: "Contraste bleu nuit et indigo profond.",               cost: 150, proOnly: false, preview: "#3B82F6" },
+  { id: "skin-amethyst",  slot: "themeSkin", name: "Nébuleuse Pro",       desc: "Ambiance studio améthyste & or.",                      cost: 180, proOnly: true,  preview: "#8B5CF6" }
 ];
 
 RPG.PRESET_REWARDS = [

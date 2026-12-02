@@ -106,17 +106,23 @@
     };
     pre.src = url;
   }
-  function renderProfileAvatarNode(container, avSvg) {
+  function renderProfileAvatarNode(container, avSvg, look, useRealPhoto) {
     if (!container) return;
-    const photoUrl = getGooglePhotoUrl();
+    const photoUrl = useRealPhoto !== false ? getGooglePhotoUrl() : "";
     const state = photoUrl ? photoLoadState.get(photoUrl) : "";
+    const overlaySvg = (look && window.Avatar && Avatar.frameOverlaySvg)
+      ? Avatar.frameOverlaySvg(look.level, look.cosmetics && look.cosmetics.frame)
+      : "";
     const curImg = container.querySelector("img.google-av-img");
+    const curFrame = container.dataset.frameKey || "";
+    const nextFrame = (look && look.cosmetics && look.cosmetics.frame) || "default";
     if (photoUrl && state !== "error") {
       preloadGooglePhoto(photoUrl);
-      if (curImg && curImg.dataset.src === photoUrl) {
+      if (curImg && curImg.dataset.src === photoUrl && curFrame === nextFrame) {
         if (state === "loaded") curImg.classList.add("is-loaded");
         return;
       }
+      container.dataset.frameKey = nextFrame;
       container.innerHTML = avSvg;
       const img = document.createElement("img");
       img.className = "google-av-img" + (state === "loaded" ? " is-loaded" : "");
@@ -137,10 +143,17 @@
         photoLoadState.set(photoUrl, "error");
         img.remove();
       });
-      img.src = photoUrl;
       container.appendChild(img);
+      if (overlaySvg) {
+        const frameWrap = document.createElement("span");
+        frameWrap.className = "av-frame-wrap";
+        frameWrap.innerHTML = overlaySvg;
+        container.appendChild(frameWrap);
+      }
+      img.src = photoUrl;
       return;
     }
+    container.dataset.frameKey = nextFrame;
     container.innerHTML = avSvg;
   }
   function syncProfileAvatars(state) {
@@ -149,9 +162,9 @@
     const look = currentAvatarLook(s);
     if (!look) return;
     const avSvg = Avatar.svg(look);
-    renderProfileAvatarNode($("p-avatar"), avSvg);
-    renderProfileAvatarNode($("hud-avatar"), avSvg);
-    renderProfileAvatarNode($("hg-chip-av"), avSvg);
+    renderProfileAvatarNode($("p-avatar"), avSvg, look, true);
+    renderProfileAvatarNode($("hud-avatar"), avSvg, look, true);
+    renderProfileAvatarNode($("hg-chip-av"), avSvg, look, true);
   }
 
   // ---------- Toast ----------
@@ -441,7 +454,15 @@
       $("p-badge").className = "badge r-" + badge.rarity;
     }
     $("p-streak").textContent = "Série : " + RPG.streak() + " · Record : " + (s.player.bestStreak || 0);
-    applySkin((s.player.cosmetics && s.player.cosmetics.themeSkin) || "studio");
+    const cos = s.player.cosmetics || {};
+    applySkin(cos.themeSkin || "studio");
+    if ($("hero-profile-card")) {
+      if (cos.nameplate && cos.nameplate !== "none") $("hero-profile-card").dataset.nameplate = cos.nameplate;
+      else delete $("hero-profile-card").dataset.nameplate;
+    }
+    if ($("hero-pfx-layer")) {
+      $("hero-pfx-layer").innerHTML = (window.Avatar && Avatar.profileFxSvg) ? Avatar.profileFxSvg(cos.profileFx) : "";
+    }
     syncProfileAvatars(s);
     renderRadar(s);
     renderActivity(s);
@@ -701,10 +722,16 @@
       rwList.appendChild(li);
     });
 
-    // Cosmétiques & Thèmes Studio
+    // Cosmétiques, Plaques, Effets & Thèmes Studio
     const cosGrid = $("cos-grid");
     cosGrid.textContent = "";
-    const slotLabels = { frame: "Cadre avatar", acc: "Accessoire", themeSkin: "Thème Studio" };
+    const slotLabels = {
+      frame: "Cadre",
+      acc: "Accessoire",
+      nameplate: "Plaque",
+      profileFx: "Effet profil",
+      themeSkin: "Thème Studio"
+    };
     const equipped = s.player.cosmetics || {};
     const payOn = paymentsEnabled();
     const proAccess = hasProAccess();
@@ -713,33 +740,35 @@
       const isEq = equipped[c.slot] === c.id;
       const lockedByPro = Boolean(payOn && c.proOnly && !proAccess);
       const li = el("li", "card cos-card" + (isEq ? " equipped" : "") + (unlocked ? " owned" : ""));
-      const head = el("div", "cos-head");
-      const swatch = el("span", "cos-swatch");
-      swatch.style.setProperty("--sw", c.preview);
-      const meta = el("div", "cos-meta");
-      meta.append(el("span", "cos-slot", slotLabels[c.slot] || c.slot), el("b", "cos-name", c.name));
-      head.append(swatch, meta);
-      if (payOn && c.proOnly) head.appendChild(el("span", "rar r-legendary", "Pro"));
 
-      const desc = el("p", "cos-desc", c.desc);
+      const stageBtn = el("button", "cos-stage");
+      stageBtn.type = "button";
+      stageBtn.title = "Aperçu : " + c.name;
+      stageBtn.setAttribute("aria-label", "Voir l'aperçu de " + c.name);
+      stageBtn.appendChild(buildCosmeticStageThumb(c, s));
+      const eyeTag = el("span", "cos-stage-eye", "Aperçu");
+      stageBtn.appendChild(eyeTag);
+      stageBtn.addEventListener("click", () => openCosmeticPreview(c.id));
+
+      const body = el("div", "cos-body");
+      const slotText = (slotLabels[c.slot] || c.slot) + (isEq ? " · Équipé" : unlocked ? " · Débloqué" : " · " + c.cost + " Or");
+      body.append(el("b", "cos-name", c.name), el("span", "cos-slot", slotText), el("p", "cos-desc", c.desc));
+      if (payOn && c.proOnly) body.appendChild(el("span", "rar r-legendary", "Pro"));
+
+      const actions = el("div", "cos-actions");
+      const previewBtn = el("button", "cos-preview-btn", "Aperçu");
+      previewBtn.type = "button";
+      previewBtn.setAttribute("aria-label", "Voir l'aperçu de " + c.name);
+      previewBtn.addEventListener("click", () => openCosmeticPreview(c.id));
+
       const btn = el("button", "cos-btn" + (isEq ? " on" : ""),
-        lockedByPro ? "Réservé Pro" : isEq ? "Équipé (retirer)" : unlocked ? "Équiper" : "Débloquer · " + c.cost + " Or");
+        lockedByPro ? "Pro" : isEq ? "Retirer" : unlocked ? "Équiper" : c.cost + " Or");
       btn.type = "button";
-      btn.addEventListener("click", () => {
-        try {
-          const r = RPG.buyOrEquipCosmetic(c.id, proAccess);
-          if (r.bought) {
-            FX.sound("unlock");
-            toast(c.name + " débloqué et équipé !");
-          } else {
-            toast(r.equipped ? c.name + " équipé !" : c.name + " retiré.");
-          }
-        } catch (err) {
-          toast(err.message);
-          if (err.code === "PRO_REQUIRED" && payOn) openProModal();
-        }
-      });
-      li.append(head, desc, btn);
+      btn.setAttribute("aria-label", (lockedByPro ? "Réservé Pro : " : isEq ? "Retirer " : unlocked ? "Équiper " : "Débloquer ") + c.name);
+      btn.addEventListener("click", () => handleCosmeticAction(c));
+
+      actions.append(previewBtn, btn);
+      li.append(stageBtn, body, actions);
       cosGrid.appendChild(li);
     });
 
@@ -2011,6 +2040,296 @@
   if ($("merge-both")) $("merge-both").addEventListener("click", async () => { $("dlg-merge").close(); await Cloud.resolveMerge("merge"); toast("Sauvegardes fusionnées !"); });
   if ($("merge-cloud")) $("merge-cloud").addEventListener("click", async () => { $("dlg-merge").close(); await Cloud.resolveMerge("cloud"); toast("Compte cloud chargé !"); });
   if ($("merge-local")) $("merge-local").addEventListener("click", async () => { $("dlg-merge").close(); await Cloud.resolveMerge("local"); toast("Partie locale envoyée !"); });
+
+  // ---------- Aperçu des cosmétiques, plaques, effets & thèmes ----------
+  let previewCosmeticId = null;
+  let livePreviewSkinActive = false;
+  let previewUseRealProfile = true;
+
+  function cosmeticLookWithItem(s, item, neutral) {
+    const base = (!neutral && s)
+      ? (currentAvatarLook(s) || { skin: 2, hair: 0, color: 1, classId: null, level: 1, cosmetics: {} })
+      : { skin: 2, hair: 0, color: 1, classId: null, level: 1, cosmetics: {} };
+    const nextCos = Object.assign({}, base.cosmetics || {});
+    if (item.slot === "frame") nextCos.frame = item.id;
+    else if (item.slot === "acc") nextCos.acc = item.id;
+    return Object.assign({}, base, { cosmetics: nextCos });
+  }
+
+  function buildSkinPreviewCard(skinId, large, s, useReal) {
+    const box = el("div", "cos-skin-demo" + (large ? " large" : ""));
+    box.dataset.previewSkin = skinId;
+    const name = (useReal && s && s.player && s.player.name) ? s.player.name : "Aventurier";
+    const lvl = (useReal && s && s.player) ? RPG.levelInfo(s.player.xp).level : 12;
+    const top = el("div", "cos-skin-top");
+    top.append(el("span", "cos-skin-dot"), el("span", "cos-skin-pill", large ? name + " · Niv. " + lvl : "Thème Studio"));
+    const bar = el("div", "cos-skin-bar");
+    bar.appendChild(el("span", "cos-skin-fill"));
+    const cta = el("span", "cos-skin-cta", large ? "Compléter une quête" : "");
+    box.append(top, bar, cta);
+    return box;
+  }
+
+  function buildNameplateStrip(plateId, s, useReal, compact) {
+    const strip = el("div", "pv-plate-row" + (compact ? " compact" : ""));
+    strip.dataset.nameplate = plateId;
+    const av = el("span", "pv-mini-av");
+    const look = (useReal && s) ? currentAvatarLook(s) : { skin: 2, hair: 0, color: 1, classId: null, level: 5, cosmetics: {} };
+    renderProfileAvatarNode(av, Avatar.svg(look), look, useReal);
+    const txt = el("div", "pv-plate-txt");
+    const who = (useReal && s && s.player && s.player.name) ? s.player.name : "Joueur";
+    const lvl = (useReal && s && s.player) ? RPG.levelInfo(s.player.xp).level : 8;
+    txt.append(el("b", "", who), el("small", "", "Niv. " + lvl));
+    strip.append(av, txt);
+    return strip;
+  }
+
+  function buildProfileEffectCard(fxId, s, useReal, compact) {
+    const card = el("div", "pv-profile-card" + (compact ? " compact" : ""));
+    const layer = el("div", "pv-pfx-layer");
+    layer.innerHTML = (window.Avatar && Avatar.profileFxSvg) ? Avatar.profileFxSvg(fxId) : "";
+    const banner = el("div", "pv-banner-top");
+    const row = el("div", "pv-banner-row");
+    const av = el("span", "pv-banner-av");
+    const look = (useReal && s) ? currentAvatarLook(s) : { skin: 2, hair: 0, color: 1, classId: null, level: 8, cosmetics: {} };
+    renderProfileAvatarNode(av, Avatar.svg(look), look, useReal);
+    const info = el("div", "pv-banner-meta");
+    const who = (useReal && s && s.player && s.player.name) ? s.player.name : "Joueur";
+    const klass = (useReal && s) ? RPG.classOf(s) : null;
+    const lvl = (useReal && s && s.player) ? RPG.levelInfo(s.player.xp).level : 8;
+    info.append(el("b", "", who), el("small", "", (klass ? klass.label : "Aventurier") + " · Niv. " + lvl));
+    row.append(av, info);
+    card.append(banner, row, layer);
+    return card;
+  }
+
+  function buildCosmeticStageThumb(c, s) {
+    if (c.slot === "themeSkin") return buildSkinPreviewCard(c.id, false, s, true);
+    if (c.slot === "nameplate") return buildNameplateStrip(c.id, s, true, true);
+    if (c.slot === "profileFx") return buildProfileEffectCard(c.id, s, true, true);
+    const wrap = el("span", "cos-thumb-av");
+    const look = cosmeticLookWithItem(s, c, false);
+    const usePhoto = c.slot === "frame";
+    renderProfileAvatarNode(wrap, Avatar.svg(look), look, usePhoto);
+    return wrap;
+  }
+
+  function restoreRealSkin() {
+    livePreviewSkinActive = false;
+    const realSkin = (RPG.state && RPG.state.player && RPG.state.player.cosmetics && RPG.state.player.cosmetics.themeSkin) || "studio";
+    applySkin(realSkin);
+  }
+
+  function handleCosmeticAction(c) {
+    if (!c) return false;
+    const payOn = paymentsEnabled();
+    const proAccess = hasProAccess();
+    try {
+      const r = RPG.buyOrEquipCosmetic(c.id, proAccess);
+      if (r.bought) {
+        FX.sound("unlock");
+        toast(c.name + " débloqué et équipé !");
+      } else {
+        toast(r.equipped ? c.name + " équipé !" : c.name + " retiré.");
+      }
+      return true;
+    } catch (err) {
+      toast(err.message);
+      if (err.code === "PRO_REQUIRED" && payOn) openProModal();
+      return false;
+    }
+  }
+
+  function renderCosmeticPreview() {
+    if (!previewCosmeticId || !RPG.state) return;
+    const c = RPG.cosmeticById(previewCosmeticId);
+    if (!c) return;
+    const s = RPG.state;
+    const slotLabels = {
+      frame: "Décoration d'avatar",
+      acc: "Accessoire du personnage",
+      nameplate: "Plaque nominative",
+      profileFx: "Effet de profil",
+      themeSkin: "Thème Studio"
+    };
+    const unlocked = RPG.hasCosmetic(c.id, s);
+    const equipped = s.player.cosmetics || {};
+    const isEq = equipped[c.slot] === c.id;
+    const payOn = paymentsEnabled();
+    const proAccess = hasProAccess();
+    const lockedByPro = Boolean(payOn && c.proOnly && !proAccess);
+    const gold = s.player.gold || 0;
+
+    $("pv-title").textContent = c.name;
+    $("pv-slot").textContent = (slotLabels[c.slot] || c.slot) + " · " + c.cost + " Or";
+    $("pv-desc").textContent = c.desc;
+    if ($("pv-eye-btn")) {
+      $("pv-eye-btn").setAttribute("aria-pressed", String(previewUseRealProfile));
+      $("pv-eye-btn").title = previewUseRealProfile ? "Voir avec un avatar neutre" : "Voir avec ton profil";
+    }
+
+    const stage = $("pv-stage");
+    stage.textContent = "";
+    const tryRow = $("pv-try-row");
+    const tryBtn = $("pv-try-btn");
+
+    if (c.slot === "themeSkin") {
+      stage.appendChild(buildSkinPreviewCard(c.id, true, s, previewUseRealProfile));
+      tryRow.hidden = false;
+      tryBtn.textContent = livePreviewSkinActive ? "Arrêter l'essai en direct" : "Essayer sur toute l'interface";
+      tryBtn.setAttribute("aria-pressed", String(livePreviewSkinActive));
+    } else if (c.slot === "nameplate") {
+      tryRow.hidden = true;
+      const listDemo = el("div", "pv-plate-list");
+      const mate = el("div", "pv-plate-row ghost");
+      const mAv = el("span", "pv-mini-av");
+      mAv.innerHTML = Avatar.svg({ skin: 1, hair: 1, color: 0, level: 6, cosmetics: {} });
+      const mTxt = el("div", "pv-plate-txt");
+      mTxt.append(el("b", "", "Lina"), el("small", "", "Érudit · Niv. 6"));
+      mate.append(mAv, mTxt);
+      listDemo.append(mate, buildNameplateStrip(c.id, s, previewUseRealProfile, false));
+      stage.appendChild(listDemo);
+    } else if (c.slot === "profileFx") {
+      stage.appendChild(buildProfileEffectCard(c.id, s, previewUseRealProfile, false));
+      tryRow.hidden = false;
+      tryBtn.textContent = "Rejouer l'effet";
+      tryBtn.setAttribute("aria-pressed", "false");
+    } else if (c.slot === "frame") {
+      tryRow.hidden = true;
+      const comp = el("div", "pv-compare");
+      const beforeCol = el("div", "pv-col");
+      const beforeAv = el("div", "pv-av-box");
+      const curLook = previewUseRealProfile ? currentAvatarLook(s) : { skin: 2, hair: 0, color: 1, classId: null, level: 1, cosmetics: {} };
+      renderProfileAvatarNode(beforeAv, Avatar.svg(curLook), curLook, previewUseRealProfile);
+      beforeCol.append(el("span", "pv-col-lbl", previewUseRealProfile ? "Ton profil actuel" : "Base"), beforeAv);
+
+      const arrow = el("span", "pv-arrow", "→");
+      arrow.setAttribute("aria-hidden", "true");
+
+      const afterCol = el("div", "pv-col after");
+      const afterAv = el("div", "pv-av-box");
+      const nextLook = cosmeticLookWithItem(s, c, !previewUseRealProfile);
+      renderProfileAvatarNode(afterAv, Avatar.svg(nextLook), nextLook, previewUseRealProfile);
+      afterCol.append(el("span", "pv-col-lbl", "Avec cet objet"), afterAv);
+
+      comp.append(beforeCol, arrow, afterCol);
+      stage.appendChild(comp);
+    } else {
+      tryRow.hidden = true;
+      const comp = el("div", "pv-compare");
+      const beforeCol = el("div", "pv-col");
+      const beforeAv = el("div", "pv-av-box");
+      const curLook = previewUseRealProfile ? currentAvatarLook(s) : { skin: 2, hair: 0, color: 1, classId: null, level: 1, cosmetics: {} };
+      beforeAv.innerHTML = Avatar.svg(curLook);
+      beforeCol.append(el("span", "pv-col-lbl", "Avatar actuel"), beforeAv);
+
+      const arrow = el("span", "pv-arrow", "→");
+      arrow.setAttribute("aria-hidden", "true");
+
+      const afterCol = el("div", "pv-col after");
+      const afterAv = el("div", "pv-av-box");
+      afterAv.innerHTML = Avatar.svg(cosmeticLookWithItem(s, c, !previewUseRealProfile));
+      afterCol.append(el("span", "pv-col-lbl", "Avec cet objet"), afterAv);
+
+      comp.append(beforeCol, arrow, afterCol);
+      stage.appendChild(comp);
+    }
+
+    const budgetEl = $("pv-budget");
+    budgetEl.className = "pv-budget num";
+    if (isEq) {
+      budgetEl.textContent = "Actuellement équipé sur ton profil.";
+      budgetEl.classList.add("ok");
+    } else if (unlocked) {
+      budgetEl.textContent = "Déjà débloqué dans ta collection · Prêt à équiper.";
+      budgetEl.classList.add("ok");
+    } else if (lockedByPro) {
+      budgetEl.textContent = "Coût : " + c.cost + " Or · Nécessite Life RPG Pro.";
+    } else if (gold >= c.cost) {
+      budgetEl.textContent = "Coût : " + c.cost + " Or · Solde : " + gold + " Or (il te restera " + (gold - c.cost) + " Or)";
+      budgetEl.classList.add("ok");
+    } else {
+      budgetEl.textContent = "Coût : " + c.cost + " Or · Solde : " + gold + " Or (il manque " + (c.cost - gold) + " Or)";
+      budgetEl.classList.add("warn");
+    }
+
+    const googlePhoto = getGooglePhotoUrl();
+    const hasPhotoActive = Boolean(googlePhoto && photoLoadState.get(googlePhoto) !== "error");
+    if (c.slot === "acc" && hasPhotoActive) {
+      $("pv-note").textContent = "Les accessoires décorent ton avatar RPG (personnalisable dans Réglages). Les cadres, plaques et effets s'appliquent aussi sur ta fiche Google.";
+      $("pv-note").hidden = false;
+    } else {
+      $("pv-note").hidden = true;
+    }
+
+    const actBtn = $("pv-action");
+    actBtn.textContent = lockedByPro ? "Réservé Pro" : isEq ? "Retirer" : unlocked ? "Équiper maintenant" : "Débloquer · " + c.cost + " Or";
+    actBtn.classList.toggle("off", !unlocked && !lockedByPro && gold < c.cost);
+  }
+
+  function openCosmeticPreview(id) {
+    const c = RPG.cosmeticById(id);
+    if (!c || !$("dlg-preview")) return;
+    restoreRealSkin();
+    previewUseRealProfile = true;
+    previewCosmeticId = id;
+    renderCosmeticPreview();
+    $("dlg-preview").showModal();
+  }
+
+  function closeCosmeticPreview() {
+    previewCosmeticId = null;
+    restoreRealSkin();
+    if ($("dlg-preview") && $("dlg-preview").open) $("dlg-preview").close();
+  }
+
+  if ($("pv-close")) $("pv-close").addEventListener("click", closeCosmeticPreview);
+  if ($("pv-cancel")) $("pv-cancel").addEventListener("click", closeCosmeticPreview);
+  if ($("pv-eye-btn")) {
+    $("pv-eye-btn").addEventListener("click", () => {
+      previewUseRealProfile = !previewUseRealProfile;
+      renderCosmeticPreview();
+    });
+  }
+  if ($("dlg-preview")) {
+    $("dlg-preview").addEventListener("cancel", e => { e.preventDefault(); closeCosmeticPreview(); });
+    $("dlg-preview").addEventListener("click", e => {
+      const r = $("dlg-preview").getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) closeCosmeticPreview();
+    });
+  }
+  if ($("pv-try-btn")) {
+    $("pv-try-btn").addEventListener("click", () => {
+      const c = previewCosmeticId && RPG.cosmeticById(previewCosmeticId);
+      if (!c) return;
+      if (c.slot === "themeSkin") {
+        if (livePreviewSkinActive) {
+          restoreRealSkin();
+        } else {
+          livePreviewSkinActive = true;
+          root.dataset.skin = c.id;
+        }
+        renderCosmeticPreview();
+      } else if (c.slot === "profileFx") {
+        const layer = $("pv-stage") && $("pv-stage").querySelector(".pv-pfx-layer");
+        if (layer) {
+          const clone = layer.cloneNode(true);
+          layer.replaceWith(clone);
+        }
+      }
+    });
+  }
+  if ($("pv-action")) {
+    $("pv-action").addEventListener("click", () => {
+      const c = previewCosmeticId && RPG.cosmeticById(previewCosmeticId);
+      if (!c) return;
+      const ok = handleCosmeticAction(c);
+      if (ok) {
+        livePreviewSkinActive = false;
+        renderCosmeticPreview();
+      }
+    });
+  }
 
   // ---------- Modale Quête drag & fermeture ----------
   const dlg = $("dlg");
