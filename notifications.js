@@ -114,10 +114,11 @@
   }
 
   function isSupported() {
-    return typeof root !== "undefined" &&
-      "Notification" in root &&
-      typeof navigator !== "undefined" &&
-      "serviceWorker" in navigator;
+    return typeof root !== "undefined" && "Notification" in root;
+  }
+
+  function hasServiceWorker() {
+    return typeof navigator !== "undefined" && "serviceWorker" in navigator;
   }
 
   function permissionState() {
@@ -138,6 +139,7 @@
   let intervalId = null;
   let onStatusChange = null;
   let stateProvider = null;
+  let notifyInFlight = false;
 
   function emitStatus() {
     if (typeof onStatusChange === "function") onStatusChange(getStatus());
@@ -168,11 +170,33 @@
     };
   }
 
-  async function postToSW(message) {
-    if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return false;
+  async function getSwRegistration(timeoutMs) {
+    if (!hasServiceWorker()) return null;
     try {
-      const reg = await navigator.serviceWorker.ready;
-      const target = reg.active || navigator.serviceWorker.controller;
+      const existing = typeof navigator.serviceWorker.getRegistration === "function"
+        ? await navigator.serviceWorker.getRegistration()
+        : null;
+      if (existing && existing.active) return existing;
+      if (!navigator.serviceWorker.ready) return existing || null;
+      let timer = null;
+      const reg = await Promise.race([
+        navigator.serviceWorker.ready,
+        new Promise(resolve => {
+          timer = setTimeout(() => resolve(existing || null), timeoutMs || 1500);
+        })
+      ]);
+      if (timer) clearTimeout(timer);
+      return reg || existing || null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async function postToSW(message) {
+    const reg = await getSwRegistration(1500);
+    if (!reg && (!hasServiceWorker() || !navigator.serviceWorker.controller)) return false;
+    try {
+      const target = (reg && reg.active) || (hasServiceWorker() && navigator.serviceWorker.controller);
       if (target) {
         target.postMessage(message);
         return true;
@@ -181,41 +205,53 @@
     return false;
   }
 
-  async function showViaServiceWorker(payload, opts) {
-    if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) {
-      if ("Notification" in root && permissionState() === "granted") {
-        new root.Notification(payload.title, payload);
-        return true;
-      }
+  function showDirectNotification(payload, opts) {
+    if (typeof root === "undefined" || !("Notification" in root) || permissionState() !== "granted") {
       return false;
     }
     try {
-      const reg = await navigator.serviceWorker.ready;
-      const showOpts = {
+      new root.Notification(payload.title, {
         body: payload.body,
         icon: payload.icon || "icons/icon-192.png",
-        badge: payload.badge || "icons/icon-192.png",
         tag: (opts && opts.tag) || payload.tag,
-        renotify: !!(opts && opts.renotify),
-        data: payload.data || { url: "./#quetes" },
-        actions: payload.actions || [{ action: "open", title: "Voir mes quêtes" }]
-      };
-      if (opts && opts.timestamp && typeof root.TimestampTrigger === "function") {
-        showOpts.showTrigger = new root.TimestampTrigger(opts.timestamp);
-      }
-      await reg.showNotification(payload.title, showOpts);
+        data: payload.data || { url: "./#quetes" }
+      });
       return true;
     } catch (e) {
-      await postToSW({ type: "SHOW_REMINDER", payload: payload });
       return false;
     }
   }
 
+  async function showViaServiceWorker(payload, opts) {
+    const hasTrigger = !!(opts && opts.timestamp && typeof root.TimestampTrigger === "function");
+    const reg = await getSwRegistration(1500);
+    if (reg && typeof reg.showNotification === "function") {
+      try {
+        const showOpts = {
+          body: payload.body,
+          icon: payload.icon || "icons/icon-192.png",
+          badge: payload.badge || "icons/icon-192.png",
+          tag: (opts && opts.tag) || payload.tag,
+          renotify: !!(opts && opts.renotify),
+          data: payload.data || { url: "./#quetes" },
+          actions: payload.actions || [{ action: "open", title: "Voir mes quêtes" }]
+        };
+        if (hasTrigger) {
+          showOpts.showTrigger = new root.TimestampTrigger(opts.timestamp);
+        }
+        await reg.showNotification(payload.title, showOpts);
+        return true;
+      } catch (e) {}
+    }
+    if (hasTrigger) return false;
+    if (await postToSW({ type: "SHOW_REMINDER", payload: payload })) return true;
+    return showDirectNotification(payload, opts);
+  }
+
   async function registerPeriodicSync(enabled) {
-    if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
+    const reg = await getSwRegistration(1500);
+    if (!reg || !reg.periodicSync) return;
     try {
-      const reg = await navigator.serviceWorker.ready;
-      if (!reg.periodicSync) return;
       if (enabled && permissionState() === "granted") {
         await reg.periodicSync.register("daily-quest-reminder", { minInterval: 12 * 60 * 60 * 1000 });
       } else if (!enabled) {
@@ -227,9 +263,10 @@
   async function syncReminderState() {
     const snap = getSnapshot();
     await postToSW({ type: "SYNC_REMINDER_STATE", state: snap, url: STATE_URL });
-    if (typeof navigator !== "undefined" && "serviceWorker" in navigator && typeof root.TimestampTrigger === "function") {
+    if (hasServiceWorker() && typeof root.TimestampTrigger === "function") {
       try {
-        const reg = await navigator.serviceWorker.ready;
+        const reg = await getSwRegistration(1500);
+        if (!reg || typeof reg.getNotifications !== "function") return;
         const existing = await reg.getNotifications({ includeTriggered: true });
         existing.forEach(n => {
           if (n.tag && n.tag.indexOf("liferpg-scheduled-") === 0) n.close();
@@ -257,33 +294,40 @@
     const target = nextTriggerDate(now, s.time);
     const delay = Math.min(target.getTime() - now.getTime() + 1500, 2147483647);
     timerId = setTimeout(() => { checkAndNotify(); }, delay);
+    if (timerId && typeof timerId.unref === "function") timerId.unref();
   }
 
   async function checkAndNotify() {
-    const snap = getSnapshot();
-    const perm = permissionState();
-    const now = new Date();
-    const ok = shouldNotifyToday({
-      enabled: snap.enabled,
-      permission: perm,
-      time: snap.time,
-      now: now,
-      todayKey: snap.todayKey,
-      lastSentDay: snap.lastSentDay,
-      pendingCount: snap.pendingCount,
-      totalCount: snap.totalCount
-    });
-    if (ok) {
-      const sent = await showViaServiceWorker(snap.payload);
-      if (sent) {
-        const cur = loadSettings();
-        cur.lastSentDay = snap.todayKey;
-        saveSettings(cur);
-        await syncReminderState();
-        emitStatus();
+    if (notifyInFlight) return;
+    notifyInFlight = true;
+    try {
+      const snap = getSnapshot();
+      const perm = permissionState();
+      const now = new Date();
+      const ok = shouldNotifyToday({
+        enabled: snap.enabled,
+        permission: perm,
+        time: snap.time,
+        now: now,
+        todayKey: snap.todayKey,
+        lastSentDay: snap.lastSentDay,
+        pendingCount: snap.pendingCount,
+        totalCount: snap.totalCount
+      });
+      if (ok) {
+        const sent = await showViaServiceWorker(snap.payload);
+        if (sent) {
+          const cur = loadSettings();
+          cur.lastSentDay = snap.todayKey;
+          saveSettings(cur);
+          await syncReminderState();
+          emitStatus();
+        }
       }
+      scheduleForegroundCheck();
+    } finally {
+      notifyInFlight = false;
     }
-    scheduleForegroundCheck();
   }
 
   function getStatus() {
@@ -315,7 +359,7 @@
       s.enabled = false;
       saveSettings(s);
       emitStatus();
-      return { ok: false, reason: "unsupported", status: getStatus() };
+      return { ok: false, reason: isIOSUninstalled() ? "ios-install" : "unsupported", status: getStatus() };
     }
     let perm = permissionState();
     if (perm === "default") {
@@ -339,7 +383,13 @@
 
   async function setTime(timeStr) {
     const s = loadSettings();
-    s.time = parseTime(timeStr).text;
+    const nextTime = parseTime(timeStr).text;
+    const now = new Date();
+    const today = localDayKey(now);
+    s.time = nextTime;
+    if (s.lastSentDay === today && !isPastTargetTime(now, nextTime)) {
+      s.lastSentDay = null;
+    }
     saveSettings(s);
     await syncReminderState();
     scheduleForegroundCheck();
@@ -349,7 +399,9 @@
   }
 
   async function sendTestNotification() {
-    if (!isSupported()) return { ok: false, reason: "unsupported" };
+    if (!isSupported()) {
+      return { ok: false, reason: isIOSUninstalled() ? "ios-install" : "unsupported" };
+    }
     let perm = permissionState();
     if (perm === "default") {
       try { perm = await root.Notification.requestPermission(); } catch (e) { perm = permissionState(); }
@@ -372,7 +424,7 @@
         };
     const ok = await showViaServiceWorker(payload, { tag: "liferpg-test", renotify: true });
     emitStatus();
-    return { ok: ok, reason: ok ? "sent" : "sw-unavailable" };
+    return { ok: ok, reason: ok ? "sent" : "unavailable" };
   }
 
   function init(options) {

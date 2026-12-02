@@ -429,6 +429,52 @@ test("freemium : limite à 7 quêtes actives sans Pro, illimité avec Pro", () =
   assert.strictEqual(proQ.title, "Illimitée");
 });
 
+test("formatQuestTitle : nettoie les slugs sans casser les mots composés français", () => {
+  assert.strictEqual(RPG.formatQuestTitle("Se-Reposer"), "Se reposer");
+  assert.strictEqual(RPG.formatQuestTitle("Dormir-avant-minuit"), "Dormir avant minuit");
+  assert.strictEqual(RPG.formatQuestTitle("Planifier-demain"), "Planifier demain");
+  assert.strictEqual(RPG.formatQuestTitle("revoir_les_notes"), "Revoir les notes");
+  assert.strictEqual(RPG.formatQuestTitle("Prendre un rendez-vous"), "Prendre un rendez-vous");
+  assert.strictEqual(RPG.formatQuestTitle("Courir 10-15 min"), "Courir 10-15 min");
+  assert.strictEqual(RPG.formatQuestTitle("Séance bien-être"), "Séance bien-être");
+});
+
+test("updateQuest : recalcule l'XP et la stat du jour si une quête déjà terminée est modifiée", () => {
+  fresh("2026-11-02");
+  const q = quest("10 minutes créatives", "creativite", "facile");
+  RPG.completeQuest(q.id);
+  assert.strictEqual(RPG.state.player.xp, 10);
+  assert.strictEqual(RPG.state.stats.creativite.xp, 10);
+
+  RPG.updateQuest(q.id, { title: "10 minutes créatives", stat: "creativite", difficulty: "difficile" });
+  assert.strictEqual(q.done["2026-11-02"].xp, 40);
+  assert.strictEqual(RPG.state.player.xp, 40);
+  assert.strictEqual(RPG.state.stats.creativite.xp, 40);
+  assert.strictEqual(RPG.state.days["2026-11-02"].xp, 40);
+  assert.strictEqual(RPG.state.days["2026-11-02"].stats.creativite, 40);
+});
+
+test("stats : niveaux et seuils d'XP cumulée restent cohérents", () => {
+  fresh("2026-11-02");
+  const l1 = RPG.levelInfo(49, RPG.xpToNextStat);
+  assert.strictEqual(l1.level, 1);
+  assert.strictEqual(l1.into, 49);
+  assert.strictEqual(l1.need, 50);
+
+  const l2 = RPG.levelInfo(50, RPG.xpToNextStat);
+  assert.strictEqual(l2.level, 2);
+  assert.strictEqual(l2.into, 0);
+  assert.strictEqual(l2.need, 65);
+});
+
+test("setAvatar : signale avatarOnly sans reconstruire tout l'écran", () => {
+  fresh("2026-11-02");
+  let lastOpts = null;
+  RPG.onChange((_s, opts) => { lastOpts = opts; });
+  RPG.setAvatar({ skin: 1, hair: 2, color: 3 });
+  assert.deepStrictEqual(lastOpts, { avatarOnly: true });
+});
+
 // ---------- Exécution ----------
 let failed = 0;
 tests.forEach(t => {

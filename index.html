@@ -16,19 +16,19 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Life RPG">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="manifest" href="manifest.webmanifest?v=9">
+<link rel="manifest" href="manifest.webmanifest?v=10">
 <link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="icons/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap">
-<script src="payments.js?v=9"></script>
+<script src="payments.js?v=10"></script>
 <script>(function(){var d=document.documentElement;var t="dark";try{t=localStorage.getItem("liferpg.theme");t=(t==="light"||t==="dark"||t==="auto")?t:"dark";d.dataset.theme=t;if(localStorage.getItem("liferpg.glass")==="off")d.dataset.glass="off";var hb=localStorage.getItem("liferpg.hidebar");if(hb==="open")d.dataset.hidebar="open";var sk=localStorage.getItem("liferpg.skin");if(sk&&sk!=="studio")d.dataset.skin=sk}catch(e){d.dataset.theme="dark"}
 try{d.dataset.payments=(window.Payments&&!window.Payments.isEnabled())?"off":"on"}catch(e){d.dataset.payments="off"}
 try{var c=t==="light"?"#F5F7FB":t==="dark"?"#0D0F14":"";document.querySelectorAll('meta[name="theme-color"]').forEach(function(m){if(!m.dataset.auto)m.dataset.auto=m.getAttribute("content");m.setAttribute("content",c||m.dataset.auto)})}catch(e){}
 try{d.dataset.device=(matchMedia("(hover: hover) and (pointer: fine)").matches&&innerWidth>=860)?"desktop":"mobile"}catch(e){d.dataset.device="mobile"}})()</script>
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs><linearGradient id="g-ring" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#00D4FF"/><stop offset="100%" stop-color="#3B82F6"/></linearGradient></defs></svg>
@@ -271,18 +271,21 @@ try{d.dataset.device=(matchMedia("(hover: hover) and (pointer: fine)").matches&&
         <span>Mes récompenses réelles</span>
       </h2>
     </div>
-    <div class="rw-presets" id="rw-presets"></div>
     <ul class="rw-grid" id="rw-list"></ul>
     <div class="empty card" id="rw-empty" hidden>
-      <p>Aucune récompense personnelle créée. Ajoute-en une ci-dessus ou choisis une idée rapide !</p>
+      <p>Tu n'as encore ajouté aucune récompense personnelle. Crée-en une ci-dessus ou ajoute une idée rapide ci-dessous !</p>
+    </div>
+    <div class="rw-suggest-box">
+      <p class="eyebrow">Idées rapides à ajouter</p>
+      <div class="rw-presets" id="rw-presets"></div>
     </div>
 
-    <div class="hg-sec-head" style="margin-top:28px;">
+    <div class="hg-sec-head spaced">
       <h2 class="hg-sec-title">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 1.9 4.7L18.5 9.5l-4.6 1.8L12 16l-1.9-4.7L5.5 9.5l4.6-1.8L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>
         <span>Cosmétiques &amp; Thèmes Studio</span>
       </h2>
-      <div class="q-tabs" id="cos-filter" role="tablist" aria-label="Filtrer les cosmétiques">
+      <div class="cos-tabs" id="cos-filter" role="tablist" aria-label="Filtrer les cosmétiques">
         <button type="button" role="tab" aria-selected="true" data-cfilter="all" class="active">Tous</button>
         <button type="button" role="tab" aria-selected="false" data-cfilter="frame">Cadres</button>
         <button type="button" role="tab" aria-selected="false" data-cfilter="acc">Accessoires</button>
@@ -291,7 +294,7 @@ try{d.dataset.device=(matchMedia("(hover: hover) and (pointer: fine)").matches&&
     </div>
     <ul class="cos-grid" id="cos-grid"></ul>
 
-    <div class="hg-sec-head" style="margin-top:28px;">
+    <div class="hg-sec-head spaced">
       <h2 class="hg-sec-title">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
         <span>Packs de défis guidés</span>
@@ -544,7 +547,7 @@ try{d.dataset.device=(matchMedia("(hover: hover) and (pointer: fine)").matches&&
           <p class="tile-k">Teint</p>
           <div class="swatches" id="av-skins" role="radiogroup" aria-label="Teint"></div>
           <p class="tile-k">Coiffure</p>
-          <div class="seg seg-sm" id="av-hair-seg" role="radiogroup" aria-label="Coiffure"></div>
+          <div class="seg seg-sm seg-wrap" id="av-hair-seg" role="radiogroup" aria-label="Coiffure"></div>
           <p class="tile-k">Couleur des cheveux</p>
           <div class="swatches" id="av-colors" role="radiogroup" aria-label="Couleur des cheveux"></div>
         </div>
@@ -778,15 +781,15 @@ try{d.dataset.device=(matchMedia("(hover: hover) and (pointer: fine)").matches&&
 </dialog>
 
 <script src="chart.min.js"></script>
-<script src="data.js?v=9"></script>
-<script src="engine.js?v=9"></script>
-<script src="fx.js?v=9"></script>
-<script src="tour.js?v=9"></script>
-<script src="avatar.js?v=9"></script>
-<script src="arena.js?v=9"></script>
-<script src="notifications.js?v=9"></script>
-<script src="ui.js?v=9"></script>
-<script type="module" src="cloud.js?v=9"></script>
-<script src="pwa.js?v=9"></script>
+<script src="data.js?v=10"></script>
+<script src="engine.js?v=10"></script>
+<script src="fx.js?v=10"></script>
+<script src="tour.js?v=10"></script>
+<script src="avatar.js?v=10"></script>
+<script src="arena.js?v=10"></script>
+<script src="notifications.js?v=10"></script>
+<script src="ui.js?v=10"></script>
+<script type="module" src="cloud.js?v=10"></script>
+<script src="pwa.js?v=10"></script>
 </body>
 </html>

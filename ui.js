@@ -71,6 +71,89 @@
     }
   }
 
+  const photoLoadState = new Map();
+  function getGooglePhotoUrl() {
+    if (!cloudStatus || !cloudStatus.user) return "";
+    return safeHttpsUrl(cloudStatus.user.photoURL);
+  }
+  function currentAvatarLook(s) {
+    if (!s || !s.player) return null;
+    const info = RPG.levelInfo(s.player.xp);
+    const klass = RPG.classOf(s);
+    const a = s.player.avatar || {};
+    return {
+      skin: a.skin,
+      hair: a.hair,
+      color: a.color,
+      classId: klass ? klass.id : null,
+      level: info.level,
+      cosmetics: s.player.cosmetics
+    };
+  }
+  function preloadGooglePhoto(url) {
+    if (!url || photoLoadState.has(url)) return;
+    photoLoadState.set(url, "loading");
+    const pre = new Image();
+    pre.referrerPolicy = "no-referrer";
+    pre.decoding = "async";
+    pre.onload = () => {
+      photoLoadState.set(url, pre.naturalWidth > 0 ? "loaded" : "error");
+      syncProfileAvatars();
+    };
+    pre.onerror = () => {
+      photoLoadState.set(url, "error");
+      syncProfileAvatars();
+    };
+    pre.src = url;
+  }
+  function renderProfileAvatarNode(container, avSvg) {
+    if (!container) return;
+    const photoUrl = getGooglePhotoUrl();
+    const state = photoUrl ? photoLoadState.get(photoUrl) : "";
+    const curImg = container.querySelector("img.google-av-img");
+    if (photoUrl && state !== "error") {
+      preloadGooglePhoto(photoUrl);
+      if (curImg && curImg.dataset.src === photoUrl) {
+        if (state === "loaded") curImg.classList.add("is-loaded");
+        return;
+      }
+      container.innerHTML = avSvg;
+      const img = document.createElement("img");
+      img.className = "google-av-img" + (state === "loaded" ? " is-loaded" : "");
+      img.alt = "Photo de profil Google";
+      img.referrerPolicy = "no-referrer";
+      img.decoding = "async";
+      img.dataset.src = photoUrl;
+      img.addEventListener("load", () => {
+        if (img.naturalWidth > 0) {
+          photoLoadState.set(photoUrl, "loaded");
+          img.classList.add("is-loaded");
+        } else {
+          photoLoadState.set(photoUrl, "error");
+          img.remove();
+        }
+      });
+      img.addEventListener("error", () => {
+        photoLoadState.set(photoUrl, "error");
+        img.remove();
+      });
+      img.src = photoUrl;
+      container.appendChild(img);
+      return;
+    }
+    container.innerHTML = avSvg;
+  }
+  function syncProfileAvatars(state) {
+    const s = state || (window.RPG && RPG.state);
+    if (!s) return;
+    const look = currentAvatarLook(s);
+    if (!look) return;
+    const avSvg = Avatar.svg(look);
+    renderProfileAvatarNode($("p-avatar"), avSvg);
+    renderProfileAvatarNode($("hud-avatar"), avSvg);
+    renderProfileAvatarNode($("hg-chip-av"), avSvg);
+  }
+
   // ---------- Toast ----------
   let toastTimer = null;
   function toast(text) {
@@ -296,8 +379,6 @@
   }
 
   function setTheme(t) {
-    root.classList.add("theme-anim");
-    setTimeout(() => root.classList.remove("theme-anim"), 450);
     applyTheme(t);
     store(THEME_KEY, t);
     setTimeout(rebuildRadar, 30);
@@ -336,7 +417,7 @@
     $("q-greet-name").textContent = s.player.name;
     $("p-class").textContent = label;
     $("p-level").textContent = info.level;
-    $("p-xp").textContent = info.into + "/" + info.need;
+    $("p-xp").textContent = info.into + "/" + info.need + (info.level > 1 ? " · Total " + s.player.xp : "");
     if ($("p-gold")) $("p-gold").textContent = gold;
     if ($("hg-gold-val")) $("hg-gold-val").textContent = gold;
     if ($("shop-gold-val")) $("shop-gold-val").textContent = gold + " Or";
@@ -360,19 +441,8 @@
       $("p-badge").className = "badge r-" + badge.rarity;
     }
     $("p-streak").textContent = "Série : " + RPG.streak() + " · Record : " + (s.player.bestStreak || 0);
-    const look = {
-      skin: s.player.avatar.skin,
-      hair: s.player.avatar.hair,
-      color: s.player.avatar.color,
-      classId: klass ? klass.id : null,
-      level: info.level,
-      cosmetics: s.player.cosmetics
-    };
-    const avSvg = Avatar.svg(look);
-    $("p-avatar").innerHTML = avSvg;
-    $("hud-avatar").innerHTML = avSvg;
-    if ($("hg-chip-av")) $("hg-chip-av").innerHTML = avSvg;
     applySkin((s.player.cosmetics && s.player.cosmetics.themeSkin) || "studio");
+    syncProfileAvatars(s);
     renderRadar(s);
     renderActivity(s);
 
@@ -386,7 +456,7 @@
       ico.innerHTML = svg(ICONS[def.id] || "");
       const main = el("div", "stat-main");
       const top = el("div", "stat-top");
-      top.append(el("span", "stat-name", def.label), el("span", "stat-val", "Niv. " + si.level + " · " + si.into + "/" + si.need));
+      top.append(el("span", "stat-name", def.label), el("span", "stat-val", "Niv. " + si.level + " · " + si.into + "/" + si.need + " (" + s.stats[def.id].xp + " XP)"));
       const mini = el("div", "mini");
       const fill = el("span");
       setBar(fill, si.pct);
@@ -436,19 +506,7 @@
     const list = $("quest-list");
     const isGrid = $("q-main").dataset.qview === "grid";
     list.textContent = "";
-    if (isGrid && visible.length) {
-      const createLi = el("li", "hg-create-card");
-      const createBtn = el("button", "hg-create-inner");
-      createBtn.type = "button";
-      createBtn.dataset.act = "create";
-      createBtn.id = "hg-grid-create";
-      const plus = el("span", "hg-create-ico");
-      plus.innerHTML = svg('<circle cx="12" cy="12" r="10"/><path d="M12 8v8M8 12h8"/>');
-      const pill = el("span", "hg-create-pill", "Créer une nouvelle quête");
-      createBtn.append(plus, pill);
-      createLi.appendChild(createBtn);
-      list.appendChild(createLi);
-    } else if (visible.length) {
+    if (!isGrid && visible.length) {
       const head = el("li", "qhead");
       head.setAttribute("aria-hidden", "true");
       ["", "Quête", "Stat", "Rythme", "Gain", ""].forEach(t => head.appendChild(el("span", "", t)));
@@ -927,23 +985,42 @@
     $("avatar-box").addEventListener("change", e => {
       if (!e.target.name || e.target.name.indexOf("av-") !== 0) return;
       const v = n => { const c = document.querySelector('#avatar-box input[name="' + n + '"]:checked'); return c ? Number(c.value) : 0; };
-      RPG.setAvatar({ skin: v("av-skin"), hair: v("av-hair"), color: v("av-color") });
+      const next = { skin: v("av-skin"), hair: v("av-hair"), color: v("av-color") };
+      if (RPG.state) {
+        const klass = RPG.classOf(RPG.state), lvl = RPG.levelInfo(RPG.state.player.xp).level;
+        const avSvg = Avatar.svg({
+          skin: next.skin, hair: next.hair, color: next.color,
+          classId: klass ? klass.id : null, level: lvl, cosmetics: RPG.state.player.cosmetics
+        });
+        $("av-preview").innerHTML = avSvg;
+      }
+      RPG.setAvatar(next);
     });
   }
 
   function renderAvatarSettings(s) {
     const a = s.player.avatar, klass = RPG.classOf(s), lvl = RPG.levelInfo(s.player.xp).level;
-    $("av-preview").innerHTML = Avatar.svg({
+    const avSvg = Avatar.svg({
       skin: a.skin, hair: a.hair, color: a.color,
       classId: klass ? klass.id : null, level: lvl, cosmetics: s.player.cosmetics
     });
+    $("av-preview").innerHTML = avSvg;
+    syncProfileAvatars(s);
     [["av-skin", a.skin], ["av-hair", a.hair], ["av-color", a.color]].forEach(p => {
       const i = document.querySelector('#avatar-box input[name="' + p[0] + '"][value="' + p[1] + '"]');
       if (i) i.checked = true;
     });
     if ($("av-hair-seg").firstChild && $("av-hair-seg").querySelector(".thumb")) syncSeg($("av-hair-seg"));
+    const googlePhoto = getGooglePhotoUrl();
+    const hasPhotoActive = Boolean(googlePhoto && photoLoadState.get(googlePhoto) !== "error");
     $("av-note").textContent = (klass ? "Classe actuelle : " + klass.label + ". " : "Pas encore de classe. ") +
-      "Débloque des cadres et accessoires dans la Boutique avec ton Or.";
+      (hasPhotoActive
+        ? "Ta photo Google est affichée sur ton profil ; personnalise ici ton avatar RPG et ses cosmétiques."
+        : "Débloque des cadres et accessoires dans la Boutique avec ton Or.");
+  }
+
+  function renderAvatarOnly(s) {
+    renderAvatarSettings(s);
   }
 
   function renderSettings(s) {
@@ -1105,15 +1182,24 @@
       $("acct-name").textContent = cloudStatus.user.displayName || "Aventurier";
       $("acct-email").textContent = cloudStatus.user.email || "";
       const av = $("acct-avatar");
+      const fallbackLetter = (cloudStatus.user.displayName || "J").charAt(0).toUpperCase();
+      const photoUrl = safeHttpsUrl(cloudStatus.user.photoURL);
       av.textContent = "";
-      if (cloudStatus.user.photoURL) {
+      if (photoUrl && photoLoadState.get(photoUrl) !== "error") {
+        preloadGooglePhoto(photoUrl);
         const img = document.createElement("img");
-        img.src = cloudStatus.user.photoURL;
-        img.alt = "Photo de profil";
+        img.src = photoUrl;
+        img.alt = "Photo de profil Google";
         img.referrerPolicy = "no-referrer";
+        img.decoding = "async";
+        img.addEventListener("error", () => {
+          photoLoadState.set(photoUrl, "error");
+          av.textContent = fallbackLetter;
+          syncProfileAvatars();
+        });
         av.appendChild(img);
       } else {
-        av.textContent = (cloudStatus.user.displayName || "J").charAt(0).toUpperCase();
+        av.textContent = fallbackLetter;
       }
       const planText = !payOn
         ? "Compte Google"
@@ -1239,6 +1325,7 @@
     if (RPG.state) {
       renderQuests(RPG.state);
       renderBoutique(RPG.state);
+      renderAvatarSettings(RPG.state);
       renderHidebar(RPG.state);
     }
   }
@@ -1302,11 +1389,13 @@
   }
   function initSegs() {
     document.querySelectorAll(".seg").forEach(seg => {
-      const thumb = el("i", "thumb");
-      thumb.setAttribute("aria-hidden", "true");
-      seg.insertBefore(thumb, seg.firstChild);
-      syncSeg(seg);
-      seg.addEventListener("change", () => syncSeg(seg));
+      if (!seg.classList.contains("seg-wrap")) {
+        const thumb = el("i", "thumb");
+        thumb.setAttribute("aria-hidden", "true");
+        seg.insertBefore(thumb, seg.firstChild);
+        syncSeg(seg);
+        seg.addEventListener("change", () => syncSeg(seg));
+      }
       requestAnimationFrame(() => requestAnimationFrame(() => seg.classList.add("ready")));
     });
     requestAnimationFrame(() => requestAnimationFrame(() => $("tabs").classList.add("ready")));
@@ -1323,7 +1412,16 @@
   }
   function showReward() {
     const d = RPG.diffOf(getDiff());
-    $("f-xp").textContent = "Récompense : " + d.xp + " XP · +" + (d.gold || 10) + " Or (avant bonus).";
+    const statId = $("f-stat") ? $("f-stat").value : RPG.STATS[0].id;
+    const previewXp = RPG.xpPreview({ stat: statId, difficulty: getDiff() });
+    const previewGold = RPG.goldPreview({ difficulty: getDiff() });
+    const tired = RPG.state && RPG.state.player && RPG.state.player.hp <= 0;
+    let txt = "Gain estimé : +" + previewXp + " XP · +" + previewGold + " Or";
+    if (previewXp !== d.xp || previewGold !== (d.gold || 10)) {
+      txt += " (base " + d.xp + " XP · " + (d.gold || 10) + " Or)";
+    }
+    if (tired) txt += " · Épuisé : XP ÷2";
+    $("f-xp").textContent = txt;
   }
   function syncWeekdayVisibility() {
     if ($("f-weekdays")) $("f-weekdays").hidden = $("f-rec").value !== "custom";
@@ -1388,7 +1486,8 @@
     if (!window.Cloud) return;
     const out = $("ai-output");
     out.hidden = false;
-    out.innerHTML = '<p class="ai-loading">Le Coach IA analyse ton profil…</p>';
+    out.textContent = "";
+    out.appendChild(el("p", "ai-loading", "Le Coach IA analyse ton profil…"));
     try {
       const res = await Cloud.askAiCoach({ mode: mode, goalText: $("ai-goal").value });
       out.textContent = "";
@@ -1466,6 +1565,7 @@
     if (r.id !== "custom") $("quick-rec").add(new Option(r.label, r.id));
   });
   $("f-rec").addEventListener("change", syncWeekdayVisibility);
+  $("f-stat").addEventListener("change", showReward);
 
   RPG.WEEK_DAYS.forEach((lbl, idx) => {
     const label = el("label", "wd-chip");
@@ -1670,6 +1770,14 @@
   });
 
   // ---------- Notifications ----------
+  function notifyErrorMessage(reason) {
+    if (reason === "ios-install") return "Sur iPhone/iPad, ajoute d'abord Life RPG à l'écran d'accueil pour activer les notifications.";
+    if (reason === "denied") return "Notifications bloquées. Autorise-les dans les réglages de ton navigateur ou de l'app.";
+    if (reason === "dismissed") return "Autorisation annulée. Réessaie en touchant « Activés ».";
+    if (reason === "unsupported") return "Ce navigateur ne prend pas en charge les notifications.";
+    return "Impossible d'envoyer la notification pour le moment.";
+  }
+
   function renderNotifySettings(st) {
     if (!window.Notify) return;
     st = st || Notify.getStatus();
@@ -1682,9 +1790,13 @@
     if ($("in-notify-time") && document.activeElement !== $("in-notify-time")) $("in-notify-time").value = st.time || "19:00";
     if ($("notify-status")) {
       let label = "Désactivés";
-      if (!st.supported) label = "Non pris en charge";
+      if (st.iosNeedsInstall && !st.supported) label = "À installer sur l'écran d'accueil";
+      else if (!st.supported) label = "Non pris en charge";
       else if (st.permission === "denied") label = "Bloqués dans le navigateur";
-      else if (on) label = "Actifs · " + st.time;
+      else if (on) {
+        const today = Notify.localDayKey(new Date());
+        label = st.lastSentDay === today ? "Actifs · " + st.time + " (envoyé aujourd'hui)" : "Actifs · " + st.time;
+      }
       $("notify-status").textContent = label;
     }
   }
@@ -1694,7 +1806,7 @@
       const want = e.target.value === "on";
       const res = await Notify.setEnabled(want);
       renderNotifySettings(res.status);
-      if (want && !res.ok) toast("Autorise les notifications dans les réglages de ton navigateur.");
+      if (want && !res.ok) toast(notifyErrorMessage(res.reason));
       else toast(want ? "Rappel quotidien activé à " + res.status.time + "." : "Rappels quotidiens désactivés.");
     });
   }
@@ -1710,7 +1822,7 @@
     $("btn-notify-test").addEventListener("click", async () => {
       if (!window.Notify) return;
       const res = await Notify.sendTestNotification();
-      toast(res.ok ? "Notification envoyée !" : "Impossible d'envoyer la notification de test.");
+      toast(res.ok ? "Notification envoyée !" : notifyErrorMessage(res.reason));
     });
   }
 
@@ -1722,7 +1834,13 @@
     if (msg.length) toast(msg.join(" · "));
   }
 
-  RPG.onChange(render);
+  RPG.onChange((s, opts) => {
+    if (opts && opts.avatarOnly) {
+      renderAvatarOnly(s);
+      return;
+    }
+    render(s);
+  });
   RPG.init();
   if (window.Notify) {
     Notify.init({

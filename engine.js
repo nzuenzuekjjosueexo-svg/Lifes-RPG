@@ -104,7 +104,7 @@ RPG.migrate = function (data) {
     const recMode = validRecs.indexOf(q.recurrence) >= 0 ? q.recurrence : "daily";
     return {
       id: String(q.id || RPG.newId()),
-      title: q.title.trim().slice(0, 60),
+      title: RPG.formatQuestTitle(q.title),
       stat: q.stat,
       difficulty: q.difficulty,
       recurrence: recMode,
@@ -259,7 +259,7 @@ RPG.setCloudHook = function (fn) { RPG._cloudHook = typeof fn === "function" ? f
 
 RPG.commit = function (opts) {
   RPG.save();
-  RPG._listeners.forEach(fn => fn(RPG.state));
+  RPG._listeners.forEach(fn => fn(RPG.state, opts || {}));
   if ((!opts || !opts.skipCloud) && RPG._cloudHook) {
     try { RPG._cloudHook(RPG.state, opts || {}); } catch (e) { console.warn("Sync cloud différée :", e); }
   }
@@ -455,8 +455,65 @@ RPG.activeQuestCount = function (s) {
   return (s.quests || []).filter(q => !q.archived).length;
 };
 
+const FRENCH_COMPOUNDS = new Set([
+  "week-end", "rendez-vous", "après-midi", "avant-midi", "avant-hier", "peut-être",
+  "c'est-à-dire", "vis-à-vis", "chef-d'œuvre", "chef-d'oeuvre", "arc-en-ciel",
+  "rez-de-chaussée", "pot-au-feu", "ping-pong", "check-up", "e-mail", "t-shirt",
+  "cross-fit", "push-up", "pull-up", "sit-up", "warm-up", "cool-down", "burn-out",
+  "non-stop", "face-à-face", "tête-à-tête", "mot-à-mot", "petit-déjeuner",
+  "aller-retour", "porte-bonheur", "savoir-faire", "bien-être", "mieux-être",
+  "mal-être", "laisser-aller", "passe-temps", "haut-parleur", "couvre-feu",
+  "réveille-matin", "gratte-ciel", "tire-bouchon", "lave-vaisselle", "sèche-linge",
+  "porte-monnaie", "sous-marin", "grand-mère", "grand-père", "beau-père",
+  "belle-mère", "lun-ven", "sam-dim", "lundi-vendredi", "est-ce", "qu'est-ce"
+]);
+const FRENCH_HYPHEN_PREFIXES = /^(auto|anti|co|ex|mi|non|pré|pro|re|semi|sous|super|sur|ultra|mini|micro|macro|multi|néo|socio|psycho|éco|bio|télé|cyber|post|extra|hyper|inter|intra|méga|quasi|sans)-/i;
+const FRENCH_HYPHEN_SUFFIXES = /-(moi|toi|soi|nous|vous|le|la|les|lui|leur|en|y|il|elle|on|ils|elles|ce|ci|là|même|mêmes|t-il|t-elle|t-on)$/i;
+const TITLE_ACRONYMS = new Set(["IA", "XP", "PV", "RPG", "TV", "PC", "UI", "UX", "SQL", "JS", "CSS", "HTML", "API"]);
+
+function isLegitHyphenToken(tok) {
+  const low = tok.toLowerCase();
+  if (FRENCH_COMPOUNDS.has(low)) return true;
+  if (/^\d+-\d+$/.test(tok)) return true;
+  if (FRENCH_HYPHEN_PREFIXES.test(low)) return true;
+  if (FRENCH_HYPHEN_SUFFIXES.test(low)) return true;
+  return false;
+}
+
+RPG.formatQuestTitle = function (raw) {
+  let s = String(raw || "").trim().replace(/\s+/g, " ");
+  if (!s) return "";
+  let hadSlugClean = false;
+  if (s.indexOf("_") !== -1) {
+    s = s.replace(/_+/g, " ").replace(/\s+/g, " ").trim();
+    hadSlugClean = true;
+  }
+  const words = s.split(" ").map(tok => {
+    if (tok.indexOf("-") === -1 || tok.startsWith("-") || tok.endsWith("-")) return tok;
+    if (isLegitHyphenToken(tok)) return tok;
+    const parts = tok.split("-").filter(Boolean);
+    if (parts.length < 2) return tok;
+    // Nettoie les slugs (ex. Se-Reposer, Dormir-avant-minuit, Planifier-demain)
+    const isSingleSlug = s.indexOf(" ") === -1;
+    const looksSlug = parts.length >= 3 || isSingleSlug || parts.every(p => /^[A-ZÀ-ÖØ-Ý]/.test(p) || /^[a-zà-öø-ÿ0-9]+$/.test(p));
+    if (!looksSlug) return tok;
+    hadSlugClean = true;
+    const allCap = parts.every(p => /^[A-ZÀ-ÖØ-Ý]/.test(p) && !TITLE_ACRONYMS.has(p));
+    return parts.map((p, idx) => {
+      if (idx > 0 && allCap && !TITLE_ACRONYMS.has(p)) return p.toLowerCase();
+      return p;
+    }).join(" ");
+  });
+
+  s = words.join(" ").replace(/\s+/g, " ").trim();
+  if (hadSlugClean && s.length > 0 && /^[a-zà-öø-ÿ]/.test(s)) {
+    s = s.charAt(0).toUpperCase() + s.slice(1);
+  }
+  return s.slice(0, 60);
+};
+
 RPG.cleanQuest = function (f) {
-  const title = String(f.title || "").trim().slice(0, 60);
+  const title = RPG.formatQuestTitle(f.title);
   if (!title) throw new Error("Le titre est obligatoire");
   if (!RPG.STATS.some(s => s.id === f.stat)) throw new Error("Stat invalide");
   if (!RPG.diffOf(f.difficulty)) throw new Error("Difficulté invalide");
@@ -485,7 +542,17 @@ RPG.addQuest = function (f, opts) {
 RPG.updateQuest = function (id, f) {
   const q = RPG.findQuest(id);
   if (!q) throw new Error("Quête introuvable");
-  Object.assign(q, RPG.cleanQuest(f));
+  const clean = RPG.cleanQuest(f);
+  const day = RPG.todayKey();
+  const wasDoneToday = RPG.isDone(q, day);
+  const mechanicsChanged = wasDoneToday && (q.stat !== clean.stat || q.difficulty !== clean.difficulty);
+  if (mechanicsChanged) {
+    RPG._undoQuestForDay(q, day);
+  }
+  Object.assign(q, clean);
+  if (mechanicsChanged) {
+    RPG._completeQuestForDay(q, day);
+  }
   RPG.commit({ changedQuestId: q.id });
   return q;
 };
@@ -545,11 +612,7 @@ RPG.goldPreview = function (q) {
   return (RPG.GOLD_REWARDS && RPG.GOLD_REWARDS[q.difficulty]) || 10;
 };
 
-// Termine une quête pour aujourd'hui. Retourne le résumé ou null.
-RPG.completeQuest = function (id) {
-  const q = RPG.findQuest(id);
-  if (!q) throw new Error("Quête introuvable");
-  const day = RPG.todayKey();
+RPG._completeQuestForDay = function (q, day) {
   if (RPG.isDone(q, day)) return null;
   const p = RPG.state.player;
   const hp0 = p.hp;
@@ -606,6 +669,16 @@ RPG.completeQuest = function (id) {
     }
   }
   r.achievements = RPG.checkAchievements();
+  return r;
+};
+
+// Termine une quête pour aujourd'hui. Retourne le résumé ou null.
+RPG.completeQuest = function (id) {
+  const q = RPG.findQuest(id);
+  if (!q) throw new Error("Quête introuvable");
+  const day = RPG.todayKey();
+  const r = RPG._completeQuestForDay(q, day);
+  if (!r) return null;
   RPG.commit({ changedQuestId: q.id });
   return r;
 };
@@ -620,11 +693,7 @@ RPG.revokeXP = function (statId, amount) {
   RPG.updateClass(s);
 };
 
-// Annule la quête d'aujourd'hui
-RPG.undoQuest = function (id) {
-  const q = RPG.findQuest(id);
-  if (!q) throw new Error("Quête introuvable");
-  const day = RPG.todayKey();
+RPG._undoQuestForDay = function (q, day) {
   const rec = q.done[day];
   if (!rec) return 0;
   const pl = RPG.state.player;
@@ -665,8 +734,18 @@ RPG.undoQuest = function (id) {
     }
   }
   delete q.done[day];
-  RPG.commit({ changedQuestId: q.id });
   return rec.xp;
+};
+
+// Annule la quête d'aujourd'hui
+RPG.undoQuest = function (id) {
+  const q = RPG.findQuest(id);
+  if (!q) throw new Error("Quête introuvable");
+  const day = RPG.todayKey();
+  const xp = RPG._undoQuestForDay(q, day);
+  if (!xp && !q.done[day]) return 0;
+  RPG.commit({ changedQuestId: q.id });
+  return xp;
 };
 
 RPG.todayProgress = function () {
@@ -1026,7 +1105,7 @@ RPG.activitySummary = function (n) {
 RPG.setAvatar = function (o) {
   const a = RPG.state.player.avatar, pick = (v, max, d0) => { v = Math.floor(Number(v)); return isFinite(v) && v >= 0 && v <= max ? v : d0; };
   a.skin = pick(o.skin, 5, a.skin); a.hair = pick(o.hair, 4, a.hair); a.color = pick(o.color, 5, a.color);
-  RPG.commit();
+  RPG.commit({ avatarOnly: true });
 };
 
 // ---- Arène ----

@@ -1,7 +1,7 @@
 // sw.js — mode hors-ligne de Life RPG
 // Principe : « réseau d'abord, copie locale en secours ». En ligne, tu as toujours la dernière version
 // (aucun numéro de version à changer à la main) ; hors-ligne, l'appli démarre depuis la copie gardée.
-const CACHE = "life-rpg-v9";
+const CACHE = "life-rpg-v10";
 const NOTIFY_CACHE = "life-rpg-notify-v1";
 const NOTIFY_STATE_KEY = "./__notify_state__";
 const FILES = [
@@ -108,10 +108,24 @@ self.addEventListener("periodicsync", event => {
     const st = await loadNotifyState();
     const now = new Date();
     const today = swTodayKey(now);
-    if (!st || !st.enabled || !(st.totalCount > 0) || !(st.pendingCount > 0)) return;
+    if (!st || !st.enabled || !(st.totalCount > 0)) return;
+    const staleDay = st.todayKey && st.todayKey !== today;
+    if (!staleDay && !(st.pendingCount > 0)) return;
     if (st.lastSentDay === today || !isPastTime(now, st.time)) return;
-    await showPayload(st.payload);
+    const payload = staleDay
+      ? {
+          title: "Tes quêtes du jour t'attendent",
+          body: "Ouvre Life RPG pour valider tes quêtes et protéger ta série.",
+          icon: "icons/icon-192.png",
+          badge: "icons/icon-192.png",
+          tag: "liferpg-daily-" + today,
+          data: { url: "./#quetes", dayKey: today },
+          actions: [{ action: "open", title: "Voir mes quêtes" }]
+        }
+      : st.payload;
+    await showPayload(payload);
     st.lastSentDay = today;
+    st.todayKey = today;
     await saveNotifyState(st);
     const list = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     list.forEach(c => c.postMessage({ type: "REMINDER_SENT", dayKey: today }));

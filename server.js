@@ -20,7 +20,7 @@ try {
 
 app.use(express.json({ limit: "64kb" }));
 
-// Bloque l'accès HTTP aux fichiers sensibles ou serveur
+// Bloque l'accès HTTP aux fichiers sensibles, tests, scripts et fichiers cachés
 const BLOCKED_EXACT = new Set([
   "/server.js",
   "/.env",
@@ -32,10 +32,22 @@ const BLOCKED_EXACT = new Set([
   "/firebase-blueprint.json",
   "/security_spec.md",
   "/eslint.config.mjs",
-  "/render.yaml"
+  "/render.yaml",
+  "/walkthrough.md",
+  "/LISEZ-MOI.md",
+  "/SUIVI-CAHIER-DES-CHARGES.md"
 ]);
 app.use((req, res, next) => {
-  if (BLOCKED_EXACT.has(req.path) || req.path.startsWith("/.git") || req.path.startsWith("/scripts")) {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  const p = req.path || "/";
+  if (
+    BLOCKED_EXACT.has(p) ||
+    p.startsWith("/.") ||
+    p.startsWith("/scripts") ||
+    p.startsWith("/tests")
+  ) {
     return res.status(404).end();
   }
   next();
@@ -52,6 +64,65 @@ function getAiClient() {
       }
     }
   });
+}
+
+const VALID_STATS = new Set(["force", "intellect", "discipline", "creativite", "vitalite"]);
+const VALID_DIFFS = new Set(["facile", "moyen", "difficile"]);
+const VALID_RECS = new Set(["daily", "weekdays", "once"]);
+const AI_BURST_LIMIT = 6;
+const AI_BURST_WINDOW_MS = 60 * 1000;
+const AI_DAILY_LIMIT = 20;
+const aiQuotaMap = new Map();
+
+function utcDayKey() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function checkAndConsumeAiQuota(uid) {
+  const now = Date.now();
+  const day = utcDayKey();
+  if (aiQuotaMap.size > 2000) {
+    for (const [k, entry] of aiQuotaMap.entries()) {
+      if (entry.day !== day && now - entry.lastAt > AI_BURST_WINDOW_MS) {
+        aiQuotaMap.delete(k);
+      }
+    }
+  }
+  let rec = aiQuotaMap.get(uid);
+  if (!rec || rec.day !== day) {
+    rec = { day: day, count: 0, burst: [], lastAt: now };
+  }
+  rec.burst = rec.burst.filter(ts => now - ts < AI_BURST_WINDOW_MS);
+  if (rec.burst.length >= AI_BURST_LIMIT) {
+    return {
+      ok: false,
+      status: 429,
+      error: "Trop de requêtes envoyées au Coach IA. Patiente une minute."
+    };
+  }
+  if (rec.count >= AI_DAILY_LIMIT) {
+    return {
+      ok: false,
+      status: 429,
+      error: "Limite quotidienne du Coach IA atteinte (20 appels/jour)."
+    };
+  }
+  rec.burst.push(now);
+  rec.count += 1;
+  rec.lastAt = now;
+  aiQuotaMap.set(uid, rec);
+  return { ok: true };
+}
+
+function sanitizeWeeklyReview(raw) {
+  const r = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  const focusStat = VALID_STATS.has(r.focusStat) ? r.focusStat : "discipline";
+  return {
+    headline: sanitizeShortLabel(r.headline, 80) || "Cap sur ta progression",
+    summary: sanitizeShortLabel(r.summary, 420) || "Continue tes quêtes quotidiennes pour renforcer ton équilibre.",
+    focusStat: focusStat,
+    tip: sanitizeShortLabel(r.tip, 240) || "Valide ta quête prioritaire dès le matin."
+  };
 }
 
 async function verifyFirebaseToken(authHeader) {
@@ -133,25 +204,33 @@ app.post("/api/ai/coach", async (req, res) => {
   if (!authRes.ok) {
     return res.status(authRes.status).json({ error: authRes.error });
   }
+  if (!authRes.emailVerified) {
+    return res.status(403).json({ error: "Ton adresse e-mail Google doit être vérifiée." });
+  }
 
   const ai = getAiClient();
   if (!ai) {
     return res.status(503).json({
-      error: "Le Coach IA nécessite une clé GEMINI_API_KEY configurée côté serveur (Settings > Secrets)."
+      error: "Le Coach IA n'est pas encore configuré côté serveur."
     });
   }
 
-  const body = req.body && typeof req.body === "object" ? req.body : {};
+  const quota = checkAndConsumeAiQuota(authRes.uid);
+  if (!quota.ok) {
+    return res.status(quota.status).json({ error: quota.error });
+  }
+
+  const body = req.body && typeof req.body === "object" && !Array.isArray(req.body) ? req.body : {};
   const mode = body.mode === "weekly_review" ? "weekly_review" : "suggest_quests";
-  const goalText = String(body.goalText || "").trim().slice(0, 180);
-  const playerName = String(body.playerName || "Joueur").trim().slice(0, 24);
+  const goalText = sanitizeShortLabel(body.goalText, 180);
+  const playerName = sanitizeShortLabel(body.playerName, 24) || "Joueur";
   const level = Math.max(1, Math.min(999, Math.floor(Number(body.level) || 1)));
   const streak = Math.max(0, Math.min(9999, Math.floor(Number(body.streak) || 0)));
   const stats = sanitizeStats(body.stats);
   const existingTitles = Array.isArray(body.existingTitles)
-    ? body.existingTitles.slice(0, 20).map(t => String(t || "").trim().slice(0, 60)).filter(Boolean)
+    ? body.existingTitles.slice(0, 20).map(t => sanitizeShortLabel(t, 60)).filter(Boolean)
     : [];
-  const bossName = String(body.bossName || "").trim().slice(0, 60);
+  const bossName = sanitizeShortLabel(body.bossName, 60);
   const bossHpPct = Math.max(0, Math.min(100, Math.round(Number(body.bossHpPct) || 0)));
   const weekXp = Math.max(0, Math.floor(Number(body.weekXp) || 0));
 
@@ -187,7 +266,7 @@ app.post("/api/ai/coach", async (req, res) => {
       });
 
       const parsed = JSON.parse((response.text || "{}").trim());
-      return res.json({ mode: "weekly_review", review: parsed });
+      return res.json({ mode: "weekly_review", review: sanitizeWeeklyReview(parsed) });
     }
 
     const prompt = [
@@ -230,31 +309,28 @@ app.post("/api/ai/coach", async (req, res) => {
     });
 
     const parsed = JSON.parse((response.text || "{}").trim());
-    const validStats = new Set(["force", "intellect", "discipline", "creativite", "vitalite"]);
-    const validDiffs = new Set(["facile", "moyen", "difficile"]);
-    const validRecs = new Set(["daily", "weekdays", "once"]);
     const quests = (Array.isArray(parsed.quests) ? parsed.quests : []).slice(0, 3).map(q => ({
-      title: String(q.title || "").trim().slice(0, 60),
-      stat: validStats.has(q.stat) ? q.stat : "discipline",
-      difficulty: validDiffs.has(q.difficulty) ? q.difficulty : "moyen",
-      recurrence: validRecs.has(q.recurrence) ? q.recurrence : "daily"
+      title: sanitizeShortLabel(q && q.title, 60),
+      stat: VALID_STATS.has(q && q.stat) ? q.stat : "discipline",
+      difficulty: VALID_DIFFS.has(q && q.difficulty) ? q.difficulty : "moyen",
+      recurrence: VALID_RECS.has(q && q.recurrence) ? q.recurrence : "daily"
     })).filter(q => q.title.length > 0);
 
     return res.json({
       mode: "suggest_quests",
-      advice: String(parsed.advice || "Voici 3 quêtes taillées pour ta progression.").slice(0, 260),
+      advice: sanitizeShortLabel(parsed.advice, 260) || "Voici 3 quêtes taillées pour ta progression.",
       quests: quests
     });
   } catch (err) {
     const status = Number(err && err.status) || 500;
-    const msg = err && err.message ? err.message : "Erreur lors de l'appel au Coach IA.";
+    console.error("Coach IA error:", status, err && err.message ? err.message : err);
     if (status === 429) {
       return res.status(429).json({ error: "Quota IA temporairement atteint. Réessaie dans quelques instants." });
     }
     if (status === 403 || status === 400) {
-      return res.status(status).json({ error: "Configuration de clé GEMINI_API_KEY invalide : " + msg });
+      return res.status(502).json({ error: "Impossible de traiter la demande du Coach IA pour le moment." });
     }
-    return res.status(502).json({ error: "Service Coach IA indisponible : " + msg });
+    return res.status(502).json({ error: "Service Coach IA temporairement indisponible." });
   }
 });
 
@@ -272,6 +348,17 @@ app.use((req, res) => {
   res.sendFile(path.join(ROOT, "index.html"));
 });
 
-app.listen(PORT, HOST, () => {
-  console.log(`Life RPG listening on http://${HOST}:${PORT}`);
-});
+if (require.main === module) {
+  app.listen(PORT, HOST, () => {
+    console.log(`Life RPG listening on http://${HOST}:${PORT}`);
+  });
+}
+
+module.exports = {
+  app,
+  checkAndConsumeAiQuota,
+  sanitizeWeeklyReview,
+  sanitizeHttpsUrl,
+  sanitizeShortLabel,
+  sanitizeStats
+};

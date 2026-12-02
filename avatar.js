@@ -55,7 +55,7 @@ window.Avatar = (function () {
     return '<svg viewBox="0 0 100 100" role="img" aria-label="Mini-personnage" xmlns="http://www.w3.org/2000/svg">' +
       '<defs><clipPath id="' + id + '"><circle cx="50" cy="50" r="48"/></clipPath></defs>' +
       '<circle cx="50" cy="50" r="50" style="fill:color-mix(in srgb, ' + outfit + ' 24%, var(--card-2))"/>' +
-      '<g clip-path="url(#' + id + ')">' + back +
+      '<g clip-path="url(#' + id + ')"><g transform="translate(50 54) scale(0.9) translate(-50 -50)">' + back +
         '<path d="M12 104 Q14 72 50 70 Q86 72 88 104Z" style="fill:' + outfit + '"/>' +
         '<path d="M40 71 Q50 81 60 71Z" fill="rgba(255,255,255,.35)"/>' +
         '<rect x="43" y="56" width="14" height="18" rx="6" fill="' + skin + '"/><rect x="43" y="56" width="14" height="18" rx="6" fill="rgba(0,0,0,.12)"/>' +
@@ -64,7 +64,7 @@ window.Avatar = (function () {
         '<circle cx="43" cy="46" r="2.4" fill="#1F2937"/><circle cx="57" cy="46" r="2.4" fill="#1F2937"/>' +
         '<circle cx="38" cy="52" r="3.2" fill="rgba(255,100,100,.22)"/><circle cx="62" cy="52" r="3.2" fill="rgba(255,100,100,.22)"/>' +
         '<path d="M44 54 Q50 59 56 54" fill="none" stroke="#1F2937" stroke-width="2" stroke-linecap="round"/>' + acc + shopAcc +
-      '</g>' +
+      '</g></g>' +
       '<circle cx="50" cy="50" r="48" fill="none" ' + (ring ? 'stroke="' + ring + '" stroke-width="' + ringStrokeWidth + '"' : 'style="stroke:var(--sep)" stroke-width="1.5"') + '/></svg>';
   }
 

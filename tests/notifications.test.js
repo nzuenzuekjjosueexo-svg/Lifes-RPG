@@ -69,3 +69,35 @@ test("buildReminderPayload formats singular/plural French messages with streak a
   assert.equal(multi.title, "3 quêtes t'attendent encore aujourd'hui");
   assert.equal(multi.data.url, "./#quetes");
 });
+
+test("setTime resets lastSentDay when rescheduled later today and sendTestNotification works via Notification fallback", async () => {
+  const mem = {};
+  const created = [];
+  global.localStorage = {
+    getItem: k => (Object.prototype.hasOwnProperty.call(mem, k) ? mem[k] : null),
+    setItem: (k, v) => { mem[k] = String(v); }
+  };
+  global.Notification = function (title, opts) {
+    if (opts && opts.actions) throw new TypeError("Actions not supported on direct Notification");
+    created.push({ title, opts });
+  };
+  global.Notification.permission = "granted";
+
+  const today = Notify.localDayKey(new Date());
+  mem[Notify.KEY] = JSON.stringify({ enabled: true, time: "00:05", lastSentDay: today });
+
+  const now = new Date();
+  const futureMinutes = Math.min(23 * 60 + 59, now.getHours() * 60 + now.getMinutes() + 10);
+  const hh = String(Math.floor(futureMinutes / 60)).padStart(2, "0");
+  const mm = String(futureMinutes % 60).padStart(2, "0");
+  if (now.getHours() * 60 + now.getMinutes() < 23 * 60 + 50) {
+    await Notify.setTime(hh + ":" + mm);
+    assert.equal(Notify.getStatus().lastSentDay, null);
+  }
+
+  const res = await Notify.sendTestNotification();
+  assert.equal(res.ok, true);
+  assert.equal(created.length, 1);
+  assert.equal(created[0].opts.actions, undefined);
+  await Notify.setEnabled(false);
+});
