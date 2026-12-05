@@ -475,6 +475,60 @@ test("setAvatar : signale avatarOnly sans reconstruire tout l'écran", () => {
   assert.deepStrictEqual(lastOpts, { avatarOnly: true });
 });
 
+test("cosmétiques : 5 emplacements (achat, équipement, retrait, Pro et migration)", () => {
+  fresh("2026-11-02");
+  RPG.state.player.gold = 2000;
+  const picks = [
+    ["frame", "frame-cat", "default"],
+    ["acc", "acc-kitsune", "none"],
+    ["nameplate", "plate-aurora", "none"],
+    ["profileFx", "fx-stars", "none"],
+    ["themeSkin", "skin-emerald", "studio"]
+  ];
+  picks.forEach(([slot, id, defVal]) => {
+    const buyRes = RPG.buyOrEquipCosmetic(id, false);
+    assert.strictEqual(buyRes.bought, true);
+    assert.strictEqual(buyRes.equipped, true);
+    assert.strictEqual(RPG.state.player.cosmetics[slot], id);
+
+    const offRes = RPG.buyOrEquipCosmetic(id, false);
+    assert.strictEqual(offRes.bought, false);
+    assert.strictEqual(offRes.equipped, false);
+    assert.strictEqual(RPG.state.player.cosmetics[slot], defVal);
+
+    const onRes = RPG.buyOrEquipCosmetic(id, false);
+    assert.strictEqual(onRes.equipped, true);
+    assert.strictEqual(RPG.state.player.cosmetics[slot], id);
+  });
+
+  // Cosmétiques Pro refusés sans pass Pro, acceptés avec Pro
+  assert.throws(() => RPG.buyOrEquipCosmetic("plate-sakura", false), /Pro/);
+  assert.throws(() => RPG.buyOrEquipCosmetic("fx-petals", false), /Pro/);
+  assert.strictEqual(RPG.buyOrEquipCosmetic("fx-petals", true).equipped, true);
+
+  // RPG.migrate nettoie les identifiants invalides/non débloqués et garde les 5 emplacements valides
+  const migrated = RPG.migrate({
+    player: {
+      unlockedCosmetics: ["frame-cat", "frame-cat", "inconnu", "plate-aurora", "fx-stars", "skin-emerald"],
+      cosmetics: {
+        frame: "frame-cat",
+        acc: "acc-wings",        // non débloqué -> doit revenir à "none"
+        nameplate: "plate-aurora",
+        profileFx: "fx-stars",
+        themeSkin: "skin-crimson" // non débloqué -> doit revenir à "studio"
+      }
+    }
+  });
+  assert.deepStrictEqual(migrated.player.unlockedCosmetics, ["frame-cat", "plate-aurora", "fx-stars", "skin-emerald"]);
+  assert.deepStrictEqual(migrated.player.cosmetics, {
+    frame: "frame-cat",
+    acc: "none",
+    nameplate: "plate-aurora",
+    profileFx: "fx-stars",
+    themeSkin: "studio"
+  });
+});
+
 // ---------- Exécution ----------
 let failed = 0;
 tests.forEach(t => {

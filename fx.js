@@ -50,10 +50,18 @@ window.FX = (function () {
   const COLORS = ["#3B82F6", "#7C3AED", "#F59E0B", "#EC4899", "#10B981", "#60A5FA"];
   let cv = null, cx = null, parts = [], raf = null;
 
+  function viewSize() {
+    return {
+      w: document.documentElement.clientWidth || window.innerWidth || 390,
+      h: document.documentElement.clientHeight || window.innerHeight || 844
+    };
+  }
   function fit() {
+    if (!cv) return;
+    const vs = viewSize();
     const d = Math.min(2, window.devicePixelRatio || 1);
-    cv.width = Math.round(innerWidth * d);
-    cv.height = Math.round(innerHeight * d);
+    cv.width = Math.round(vs.w * d);
+    cv.height = Math.round(vs.h * d);
     cx = cv.getContext("2d");
     cx.setTransform(d, 0, 0, d, 0, 0);
   }
@@ -62,6 +70,11 @@ window.FX = (function () {
     cv = document.createElement("canvas");
     cv.id = "fx-canvas";
     cv.setAttribute("aria-hidden", "true");
+    cv.style.position = "fixed";
+    cv.style.inset = "0";
+    cv.style.width = "100%";
+    cv.style.height = "100%";
+    cv.style.pointerEvents = "none";
     document.body.appendChild(cv);
     fit();
     window.addEventListener("resize", fit);
@@ -82,8 +95,9 @@ window.FX = (function () {
     if (!raf) raf = requestAnimationFrame(loop);
   }
   function loop() {
-    cx.clearRect(0, 0, innerWidth, innerHeight);
-    parts = parts.filter(p => p.life < p.max && p.y < innerHeight + 40);
+    const vs = viewSize();
+    cx.clearRect(0, 0, vs.w, vs.h);
+    parts = parts.filter(p => p.life < p.max && p.y < vs.h + 40);
     parts.forEach(p => {
       p.life++; p.vy += 0.26; p.vx *= 0.985; p.vy *= 0.985; p.x += p.vx; p.y += p.vy; p.rot += p.vr;
       cx.save();
@@ -94,17 +108,21 @@ window.FX = (function () {
       cx.restore();
     });
     if (parts.length) raf = requestAnimationFrame(loop);
-    else { raf = null; cx.clearRect(0, 0, innerWidth, innerHeight); }
+    else { raf = null; cx.clearRect(0, 0, vs.w, vs.h); }
   }
 
   // ---------------- texte qui s'envole (« +20 XP ») ----------------
   function floatText(text, x, y, color) {
     if (!motion()) return;
+    const vs = viewSize();
+    const padX = Math.min(82, Math.floor(vs.w / 2) - 8);
+    const safeX = Math.max(padX, Math.min(vs.w - padX, x));
+    const safeY = Math.max(24, Math.min(vs.h - 40, y));
     const e = document.createElement("span");
     e.className = "fx-float";
     e.textContent = text;
-    e.style.left = Math.max(40, Math.min(innerWidth - 40, x)) + "px";
-    e.style.top = y + "px";
+    e.style.left = safeX + "px";
+    e.style.top = safeY + "px";
     if (color) e.style.setProperty("--c", color);
     document.body.appendChild(e);
     setTimeout(() => e.remove(), 1000);
